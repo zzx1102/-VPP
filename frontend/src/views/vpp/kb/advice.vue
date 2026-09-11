@@ -21,9 +21,6 @@
       </el-form-item>
       <el-form-item>
         <el-button type="primary" :loading="loading" :disabled="!demandId" @click="runAdvise">生成规则建议</el-button>
-        <el-button @click="$router.push('/ai/chat')">服务助手</el-button>
-        <el-button @click="$router.push('/ai/kb')">维护知识库</el-button>
-        <el-button @click="$router.push('/control/demand')">电网调控需求</el-button>
       </el-form-item>
     </el-form>
 
@@ -139,3 +136,4 @@ loadDemands()
 }
 .muted { color: var(--vpp-text-muted, #8fb7e6); font-size: 12px; }
 </style>
+

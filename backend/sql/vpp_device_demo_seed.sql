@@ -52,6 +52,17 @@ INSERT INTO vpp_device (
   control_mode, setpoint_default, setpoint_min, setpoint_max, capacity_mwh, soc_min_pct, soc_pct,
   rated_mw, sim_power_mw, max_up_mw, max_down_mw, location_note, remark, status, run_status, create_by, create_time
 )
+SELECT m.meter_id, 'DEV-CZ-PV-01', '长治屋顶光伏阵列', 'PV', 'ROOFTOP_PV', 'PV-860kW', 1,
+       'REMOTE', NULL, NULL, NULL, NULL, NULL, NULL,
+       0.860, 0.620, 0.100, 0.050, '潞州园区屋顶', '演示光伏', '0', 'IDLE', 'admin', NOW()
+FROM vpp_meter m WHERE m.meter_no = 'M-CZ-PV-01'
+AND NOT EXISTS (SELECT 1 FROM vpp_device d WHERE d.device_code = 'DEV-CZ-PV-01');
+
+INSERT INTO vpp_device (
+  meter_id, device_code, device_name, resource_type, device_subtype, device_model, device_count,
+  control_mode, setpoint_default, setpoint_min, setpoint_max, capacity_mwh, soc_min_pct, soc_pct,
+  rated_mw, sim_power_mw, max_up_mw, max_down_mw, location_note, remark, status, run_status, create_by, create_time
+)
 SELECT m.meter_id, 'DEV-TY-DC-01', '机房精密空调', 'LOAD', 'AC_CENTRAL', 'CRAC-A', 2,
        'REMOTE', 22.0, 20.0, 26.0, NULL, NULL, NULL,
        0.220, 0.200, 0.020, 0.100, '晋中数据中心', '演示机房', '0', 'IDLE', 'admin', NOW()

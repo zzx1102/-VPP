@@ -62,6 +62,8 @@ public class VppLoadServiceImpl implements IVppLoadService
         {
             throw new ServiceException("户号不存在");
         }
+        // 统一为 DATE，避免时区导致 count/delete/insert 对不上同一天
+        Date day = toSqlDate(tradeDate);
         BigDecimal base = meter.getAggregateMw() != null && meter.getAggregateMw().compareTo(BigDecimal.ZERO) > 0
             ? meter.getAggregateMw()
             : (meter.getRatedMw() != null ? meter.getRatedMw() : new BigDecimal("0.8"));
@@ -70,8 +72,8 @@ public class VppLoadServiceImpl implements IVppLoadService
             base = new BigDecimal("0.80");
         }
 
-        loadPointMapper.deleteByMeterDate(meterId, tradeDate);
-        Random random = new Random(meterId * 31L + (tradeDate != null ? tradeDate.getTime() / 86400000L : 0));
+        loadPointMapper.deleteByMeterDate(meterId, day);
+        Random random = new Random(meterId * 31L + (day != null ? day.getTime() / 86400000L : 0));
         List<VppLoadPoint> list = new ArrayList<>(96);
         for (int i = 0; i < 96; i++)
         {
@@ -86,7 +88,7 @@ public class VppLoadServiceImpl implements IVppLoadService
 
             VppLoadPoint p = new VppLoadPoint();
             p.setMeterId(meterId);
-            p.setTradeDate(tradeDate);
+            p.setTradeDate(day);
             p.setPointIndex(i);
             p.setBaselineMw(baseline);
             p.setActualMw(actual);
@@ -105,12 +107,28 @@ public class VppLoadServiceImpl implements IVppLoadService
         {
             return 0;
         }
-        int cnt = loadPointMapper.countByMeterDate(meterId, tradeDate);
+        Date day = toSqlDate(tradeDate);
+        int cnt = loadPointMapper.countByMeterDate(meterId, day);
         if (cnt > 0)
         {
             return 0;
         }
-        return generateSimLoad(meterId, tradeDate);
+        return generateSimLoad(meterId, day);
+    }
+
+    /** 归一化为本地日历日的 java.sql.Date，避免 Timestamp/时区偏移 */
+    private static Date toSqlDate(Date tradeDate)
+    {
+        if (tradeDate == null)
+        {
+            return null;
+        }
+        if (tradeDate instanceof java.sql.Date)
+        {
+            return tradeDate;
+        }
+        return java.sql.Date.valueOf(
+            tradeDate.toInstant().atZone(java.time.ZoneId.systemDefault()).toLocalDate());
     }
 
     @Override

@@ -3,14 +3,18 @@ package com.ruoyi.system.service.impl;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.text.SimpleDateFormat;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.TimeZone;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import com.ruoyi.common.exception.ServiceException;
-import com.ruoyi.common.utils.DateUtils;
 import com.ruoyi.common.utils.StringUtils;
 import com.ruoyi.system.domain.VppFlexDeclaration;
 import com.ruoyi.system.domain.VppFlexItem;
@@ -69,7 +73,7 @@ public class VppFlexServiceImpl implements IVppFlexService
             items = buildDefaultItems(meter);
         }
 
-        String dateStr = new SimpleDateFormat("yyyy-MM-dd").format(decl.getTradeDate());
+        String dateStr = tradeDay(decl.getTradeDate());
         VppFlexDeclaration exists = flexMapper.selectByMeterDate(decl.getMeterId(), dateStr);
         if (exists != null)
         {
@@ -136,6 +140,61 @@ public class VppFlexServiceImpl implements IVppFlexService
         return flexMapper.deleteDeclaration(declarationId);
     }
 
+    @Override
+    public Map<Integer, BigDecimal> selectSubmittedDownByPoint(Long meterId, Date tradeDate)
+    {
+        Map<Integer, BigDecimal> out = new HashMap<>();
+        if (meterId == null || tradeDate == null)
+        {
+            return out;
+        }
+        List<VppFlexItem> items = flexMapper.selectSubmittedItemsByMeterDate(meterId, tradeDay(tradeDate));
+        if (items == null)
+        {
+            return out;
+        }
+        for (VppFlexItem item : items)
+        {
+            if (item.getPointIndex() == null)
+            {
+                continue;
+            }
+            out.put(item.getPointIndex(), item.getDownMw() != null ? item.getDownMw() : BigDecimal.ZERO);
+        }
+        return out;
+    }
+
+    @Override
+    public BigDecimal selectSubmittedWindowDownAvg(Long meterId, Date tradeDate, int startPoint, int endPoint)
+    {
+        Map<Integer, BigDecimal> byPoint = selectSubmittedDownByPoint(meterId, tradeDate);
+        if (byPoint.isEmpty())
+        {
+            return null;
+        }
+        int start = Math.max(0, startPoint);
+        int end = Math.min(95, endPoint);
+        if (end < start)
+        {
+            return null;
+        }
+        BigDecimal sum = BigDecimal.ZERO;
+        int n = 0;
+        for (int i = start; i <= end; i++)
+        {
+            BigDecimal d = byPoint.get(i);
+            if (d != null && d.compareTo(BigDecimal.ZERO) > 0)
+            {
+                sum = sum.add(d);
+                n++;
+            }
+        }
+        if (n == 0)
+        {
+            return BigDecimal.ZERO;
+        }
+        return sum.divide(BigDecimal.valueOf(n), 3, RoundingMode.HALF_UP);
+    }
 
     private void assertTradeDateEditable(Date tradeDate)
     {
@@ -143,11 +202,20 @@ public class VppFlexServiceImpl implements IVppFlexService
         {
             throw new ServiceException("交易日不能为空");
         }
-        String day = DateUtils.parseDateToStr(DateUtils.YYYY_MM_DD, tradeDate);
-        if (day.compareTo(DateUtils.getDate()) < 0)
+        String day = tradeDay(tradeDate);
+        String today = LocalDate.now(ZoneId.of("Asia/Shanghai")).toString();
+        if (day.compareTo(today) < 0)
         {
             throw new ServiceException("今日之前的交易日不可修改或提交");
         }
+    }
+
+    /** 按北京时间取交易日，避免云主机 UTC 把日期格式化成前一天导致查重失败。 */
+    private static String tradeDay(Date tradeDate)
+    {
+        SimpleDateFormat fmt = new SimpleDateFormat("yyyy-MM-dd");
+        fmt.setTimeZone(TimeZone.getTimeZone("Asia/Shanghai"));
+        return fmt.format(tradeDate);
     }
 
     private List<VppFlexItem> buildDefaultItems(VppMeter meter)
@@ -156,11 +224,16 @@ public class VppFlexServiceImpl implements IVppFlexService
         BigDecimal down = meter.getMaxDownMw() != null ? meter.getMaxDownMw() : BigDecimal.ZERO;
         if (up.compareTo(BigDecimal.ZERO) <= 0 && meter.getAggregateMw() != null)
         {
-            up = meter.getAggregateMw().multiply(new BigDecimal("0.15")).setScale(3, RoundingMode.HALF_UP);
+            up = meter.getAggregateMw().multiply(new BigDecimal("0.25")).setScale(3, RoundingMode.HALF_UP);
         }
         if (down.compareTo(BigDecimal.ZERO) <= 0 && meter.getAggregateMw() != null)
         {
-            down = meter.getAggregateMw().multiply(new BigDecimal("0.25")).setScale(3, RoundingMode.HALF_UP);
+            down = meter.getAggregateMw().multiply(new BigDecimal("0.15")).setScale(3, RoundingMode.HALF_UP);
+        }
+        // 默认上调高于下调
+        if (down.compareTo(up) >= 0 && up.compareTo(BigDecimal.ZERO) > 0)
+        {
+            down = up.multiply(new BigDecimal("0.80")).setScale(3, RoundingMode.HALF_UP);
         }
         List<VppFlexItem> items = new ArrayList<>(96);
         for (int i = 0; i < 96; i++)

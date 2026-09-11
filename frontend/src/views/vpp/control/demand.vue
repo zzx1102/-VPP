@@ -22,6 +22,7 @@
       <el-form-item>
         <el-button type="primary" icon="Search" @click="handleQuery">搜索</el-button>
         <el-button type="primary" plain icon="Plus" @click="handleAdd">新建需求</el-button>
+        <el-button type="primary" plain icon="MagicStick" @click="toDraftScheme">生成调控方案</el-button>
       </el-form-item>
     </el-form>
 
@@ -183,6 +184,10 @@ function submitForm() {
 
 function handleAdvise(row) {
   proxy.$router.push({ path: '/ai/advice', query: { demandId: row.demandId } })
+}
+
+function toDraftScheme() {
+  proxy.$router.push({ path: '/ai/chat', query: { mode: 'scheme' } })
 }
 
 function handlePlan(row) {

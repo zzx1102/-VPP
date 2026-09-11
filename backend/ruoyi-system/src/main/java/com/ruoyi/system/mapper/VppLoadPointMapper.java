@@ -23,8 +23,14 @@ public interface VppLoadPointMapper
     int countByMeterDate(@Param("meterId") Long meterId, @Param("tradeDate") Date tradeDate);
 
     /** Carbon: energy aggregates by meter in date range (MW·15min → sum of MW) */
-    List<Map<String, Object>> selectCarbonByMeter(@Param("beginDate") String beginDate, @Param("endDate") String endDate);
+    List<Map<String, Object>> selectCarbonByMeter(@Param("beginDate") String beginDate,
+        @Param("endDate") String endDate,
+        @Param("customerId") Long customerId,
+        @Param("meterId") Long meterId);
 
     /** Carbon: daily aggregates across meters */
-    List<Map<String, Object>> selectCarbonByDay(@Param("beginDate") String beginDate, @Param("endDate") String endDate);
+    List<Map<String, Object>> selectCarbonByDay(@Param("beginDate") String beginDate,
+        @Param("endDate") String endDate,
+        @Param("customerId") Long customerId,
+        @Param("meterId") Long meterId);
 }

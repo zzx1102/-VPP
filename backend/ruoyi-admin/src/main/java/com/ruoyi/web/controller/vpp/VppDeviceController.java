@@ -44,14 +44,14 @@ public class VppDeviceController extends BaseController
     }
 
     @PreAuthorize("@ss.hasPermi('vpp:device:query')")
-    @GetMapping("/{deviceId}")
+    @GetMapping("/{deviceId:\\d+}")
     public AjaxResult getInfo(@PathVariable Long deviceId)
     {
         return success(deviceService.selectVppDeviceById(deviceId));
     }
 
     /** List active devices by meter */
-    @GetMapping("/byMeter/{meterId}")
+    @GetMapping("/byMeter/{meterId:\\d+}")
     public AjaxResult byMeter(@PathVariable Long meterId)
     {
         return success(deviceService.selectByMeterId(meterId));

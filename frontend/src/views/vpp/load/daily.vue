@@ -22,8 +22,10 @@
       </el-form-item>
       <el-form-item>
         <el-button type="primary" icon="Search" :loading="loading" @click="handleQuery(false)">查询</el-button>
+        <!-- 临时隐藏：生成模拟数据 / 初始化演示数据
         <el-button type="success" icon="MagicStick" :loading="generating" @click="handleGenerate">生成模拟数据</el-button>
         <el-button type="warning" plain :loading="initing" @click="handleInitDemo">初始化演示数据</el-button>
+        -->
       </el-form-item>
     </el-form>
 
@@ -66,7 +68,7 @@
 
 <script setup name="VppLoadDaily">
 import { getDailyLoad, generateLoad } from '@/api/vpp/load'
-import { listMeter } from '@/api/vpp/meter'
+import { meterOptions as fetchMeterOptions } from '@/api/vpp/meter'
 import { initDemo } from '@/api/vpp/demo'
 import * as echarts from 'echarts'
 import { useRoute } from 'vue-router'
@@ -180,8 +182,8 @@ function applyRouteQuery() {
 }
 
 function loadMeters() {
-  return listMeter({ pageNum: 1, pageSize: 200 }).then(res => {
-    meterOptions.value = res.rows || []
+  return fetchMeterOptions({ status: '0' }).then(res => {
+    meterOptions.value = res.data || res.rows || []
     if (!query.meterId && meterOptions.value.length) {
       query.meterId = meterOptions.value[0].meterId
     }
@@ -408,3 +410,4 @@ onBeforeUnmount(() => {
   .kpi-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 </style>
+

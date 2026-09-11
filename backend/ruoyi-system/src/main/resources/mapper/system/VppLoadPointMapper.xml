@@ -20,7 +20,7 @@
                l.baseline_mw, l.actual_mw, l.actual_after_mw, l.source, l.create_time
         from vpp_load_point l
         left join vpp_meter m on m.meter_id = l.meter_id
-        where l.meter_id = #{meterId} and l.trade_date = #{tradeDate}
+        where l.meter_id = #{meterId} and l.trade_date = date(#{tradeDate})
         order by l.point_index
     </select>
 
@@ -36,22 +36,28 @@
     </select>
 
     <delete id="deleteByMeterDate">
-        delete from vpp_load_point where meter_id = #{meterId} and trade_date = #{tradeDate}
+        delete from vpp_load_point where meter_id = #{meterId} and trade_date = date(#{tradeDate})
     </delete>
 
+    <!-- 幂等写入：并发补数 / 重复生成时不因 uk_load 报错 -->
     <insert id="batchInsert">
         insert into vpp_load_point(meter_id, trade_date, point_index, baseline_mw, actual_mw, actual_after_mw, source, create_time)
         values
         <foreach collection="list" item="item" separator=",">
-            (#{item.meterId}, #{item.tradeDate}, #{item.pointIndex}, #{item.baselineMw}, #{item.actualMw},
+            (#{item.meterId}, date(#{item.tradeDate}), #{item.pointIndex}, #{item.baselineMw}, #{item.actualMw},
              #{item.actualAfterMw}, #{item.source}, sysdate())
         </foreach>
+        on duplicate key update
+            baseline_mw = values(baseline_mw),
+            actual_mw = values(actual_mw),
+            actual_after_mw = values(actual_after_mw),
+            source = values(source)
     </insert>
 
     <update id="updateAfterMw" parameterType="VppLoadPoint">
         update vpp_load_point
         set actual_after_mw = #{actualAfterMw}
-        where meter_id = #{meterId} and trade_date = #{tradeDate} and point_index = #{pointIndex}
+        where meter_id = #{meterId} and trade_date = date(#{tradeDate}) and point_index = #{pointIndex}
     </update>
 
     <select id="selectAggTodayLoad" resultMap="VppLoadPointResult">
@@ -67,13 +73,15 @@
 
     <select id="countByMeterDate" resultType="int">
         select count(1) from vpp_load_point
-        where meter_id = #{meterId} and trade_date = #{tradeDate}
+        where meter_id = #{meterId} and trade_date = date(#{tradeDate})
     </select>
 
     <select id="selectCarbonByMeter" resultType="java.util.HashMap">
         select l.meter_id as meterId,
                m.meter_name as meterName,
                m.meter_no as meterNo,
+               m.customer_id as customerId,
+               c.customer_name as customerName,
                ifnull(m.resource_type, 'LOAD') as resourceType,
                sum(ifnull(l.actual_mw, 0)) as sumActualMw,
                sum(ifnull(l.actual_after_mw, ifnull(l.actual_mw, 0))) as sumAfterMw,
@@ -81,9 +89,16 @@
                count(1) as pointCount
         from vpp_load_point l
         left join vpp_meter m on m.meter_id = l.meter_id
+        left join vpp_customer c on c.customer_id = m.customer_id
         where l.trade_date &gt;= #{beginDate}
           and l.trade_date &lt;= #{endDate}
-        group by l.meter_id, m.meter_name, m.meter_no, m.resource_type
+        <if test="customerId != null">
+          and m.customer_id = #{customerId}
+        </if>
+        <if test="meterId != null">
+          and l.meter_id = #{meterId}
+        </if>
+        group by l.meter_id, m.meter_name, m.meter_no, m.customer_id, c.customer_name, m.resource_type
         order by l.meter_id
     </select>
 
@@ -96,6 +111,12 @@
         left join vpp_meter m on m.meter_id = l.meter_id
         where l.trade_date &gt;= #{beginDate}
           and l.trade_date &lt;= #{endDate}
+        <if test="customerId != null">
+          and m.customer_id = #{customerId}
+        </if>
+        <if test="meterId != null">
+          and l.meter_id = #{meterId}
+        </if>
         group by l.trade_date
         order by l.trade_date
     </select>

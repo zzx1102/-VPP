@@ -6,9 +6,11 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -17,14 +19,18 @@ import com.ruoyi.common.utils.StringUtils;
 import com.ruoyi.system.domain.VppControlExecution;
 import com.ruoyi.system.domain.VppControlPlan;
 import com.ruoyi.system.domain.VppControlPlanItem;
+import com.ruoyi.system.domain.VppControlScheme;
 import com.ruoyi.system.domain.VppDevice;
+import com.ruoyi.system.domain.VppGovDemand;
 import com.ruoyi.system.domain.VppLoadPoint;
 import com.ruoyi.system.domain.VppMeter;
 import com.ruoyi.system.mapper.VppControlMapper;
 import com.ruoyi.system.mapper.VppDeviceMapper;
 import com.ruoyi.system.mapper.VppLoadPointMapper;
 import com.ruoyi.system.mapper.VppMeterMapper;
+import com.ruoyi.system.mapper.VppSchemeMapper;
 import com.ruoyi.system.service.IVppControlService;
+import com.ruoyi.system.service.IVppFlexService;
 import com.ruoyi.system.service.IVppLoadService;
 import com.ruoyi.system.service.IVppSettlementService;
 
@@ -45,6 +51,9 @@ public class VppControlServiceImpl implements IVppControlService
     private VppDeviceMapper deviceMapper;
 
     @Autowired
+    private VppSchemeMapper schemeMapper;
+
+    @Autowired
     private VppLoadPointMapper loadPointMapper;
 
     @Autowired
@@ -52,6 +61,9 @@ public class VppControlServiceImpl implements IVppControlService
 
     @Autowired
     private IVppSettlementService settlementService;
+
+    @Autowired
+    private IVppFlexService flexService;
 
     @Override
     public List<VppControlPlan> selectPlanList(VppControlPlan query)
@@ -66,6 +78,8 @@ public class VppControlServiceImpl implements IVppControlService
         if (plan != null)
         {
             plan.setItems(controlMapper.selectPlanItems(planId));
+            fillParticipateDevices(plan);
+            fillBuildNote(plan);
         }
         return plan;
     }
@@ -237,20 +251,222 @@ public class VppControlServiceImpl implements IVppControlService
             String remark = codes.toString();
             plan.setRemark(remark.length() > 200 ? remark.substring(0, 200) : remark);
         }
+        // 方案分摊创建时未带设备：自动挂上该户号下设备编码，详情可展示真实设备名
+        if (devices == null || devices.isEmpty())
+        {
+            List<VppDevice> meterDevices = deviceMapper.selectByMeterId(plan.getMeterId());
+            if (meterDevices != null && !meterDevices.isEmpty())
+            {
+                StringBuilder codes = new StringBuilder("devices:");
+                for (int i = 0; i < meterDevices.size(); i++)
+                {
+                    if (i > 0) codes.append(',');
+                    codes.append(meterDevices.get(i).getDeviceCode());
+                }
+                String devicePart = codes.toString();
+                String old = plan.getRemark();
+                if (StringUtils.isEmpty(old))
+                {
+                    plan.setRemark(devicePart.length() > 200 ? devicePart.substring(0, 200) : devicePart);
+                }
+                else if (!old.startsWith("devices:"))
+                {
+                    String merged = devicePart + ";" + old;
+                    plan.setRemark(merged.length() > 200 ? merged.substring(0, 200) : merged);
+                }
+            }
+        }
         plan.setStatus("DRAFT");
         controlMapper.insertPlan(plan);
+
+        // 有已提交可调申报时，各点目标不超过该点申报下调能力
+        Map<Integer, BigDecimal> flexDown = flexService.selectSubmittedDownByPoint(
+            plan.getMeterId(), plan.getTradeDate());
 
         List<VppControlPlanItem> items = new ArrayList<>();
         for (int i = start; i <= end; i++)
         {
+            BigDecimal pointTarget = target;
+            if (flexDown != null && !flexDown.isEmpty())
+            {
+                BigDecimal cap = flexDown.get(i);
+                if (cap != null)
+                {
+                    pointTarget = target.min(cap).max(BigDecimal.ZERO).setScale(3, RoundingMode.HALF_UP);
+                }
+                else
+                {
+                    pointTarget = BigDecimal.ZERO.setScale(3, RoundingMode.HALF_UP);
+                }
+            }
             VppControlPlanItem item = new VppControlPlanItem();
             item.setPlanId(plan.getPlanId());
             item.setMeterId(plan.getMeterId());
             item.setPointIndex(i);
-            item.setTargetDownMw(target);
+            item.setTargetDownMw(pointTarget);
             items.add(item);
         }
         return controlMapper.batchInsertPlanItems(items);
+    }
+
+    /** 解析备注中的设备编码，或按计划明细户号加载设备台账，供详情「参与设备」展示 */
+    private void fillParticipateDevices(VppControlPlan plan)
+    {
+        if (plan == null)
+        {
+            return;
+        }
+        List<String> labels = new ArrayList<>();
+        Set<String> seen = new LinkedHashSet<>();
+        String remark = plan.getRemark();
+        // 仅当备注以 devices: 开头时解析编码；scheme/demand 技术串不当作设备
+        if (StringUtils.isNotEmpty(remark) && remark.startsWith("devices:"))
+        {
+            String part = remark.substring("devices:".length());
+            int semi = part.indexOf(';');
+            if (semi >= 0)
+            {
+                part = part.substring(0, semi);
+            }
+            for (String raw : part.split(","))
+            {
+                String code = raw != null ? raw.trim() : "";
+                if (code.isEmpty() || !seen.add(code))
+                {
+                    continue;
+                }
+                VppDevice d = deviceMapper.checkDeviceCodeUnique(code);
+                if (d != null)
+                {
+                    labels.add(formatDeviceLabel(d));
+                }
+                else
+                {
+                    labels.add(code);
+                }
+            }
+        }
+        // 方案分摊计划或备注无设备：按明细户号拉设备台账
+        if (labels.isEmpty())
+        {
+            Set<Long> meterIds = new LinkedHashSet<>();
+            Map<Long, String> meterNames = new HashMap<>();
+            if (plan.getItems() != null)
+            {
+                for (VppControlPlanItem item : plan.getItems())
+                {
+                    if (item.getMeterId() == null)
+                    {
+                        continue;
+                    }
+                    meterIds.add(item.getMeterId());
+                    if (StringUtils.isNotEmpty(item.getMeterName()))
+                    {
+                        meterNames.put(item.getMeterId(), item.getMeterName());
+                    }
+                }
+            }
+            for (Long meterId : meterIds)
+            {
+                List<VppDevice> devices = deviceMapper.selectByMeterId(meterId);
+                boolean added = false;
+                if (devices != null)
+                {
+                    for (VppDevice d : devices)
+                    {
+                        String key = d.getDeviceCode() != null ? d.getDeviceCode() : String.valueOf(d.getDeviceId());
+                        if (seen.add(key))
+                        {
+                            labels.add(formatDeviceLabel(d));
+                            added = true;
+                        }
+                    }
+                }
+                if (!added)
+                {
+                    String mn = meterNames.get(meterId);
+                    if (StringUtils.isNotEmpty(mn) && seen.add("meter:" + meterId))
+                    {
+                        labels.add(mn + "\uFF08\u6237\u53f7\u8d44\u6e90\uff0c\u6682\u65e0\u767b\u8bb0\u8bbe\u5907\uFF09");
+                    }
+                }
+            }
+        }
+        if (!labels.isEmpty())
+        {
+            plan.setParticipateDevices(String.join("\u3001", labels));
+        }
+    }
+
+    /** 编制说明：方案名 + 需求标题，替代 scheme=/demand= 技术串 */
+    private void fillBuildNote(VppControlPlan plan)
+    {
+        if (plan == null)
+        {
+            return;
+        }
+        StringBuilder note = new StringBuilder();
+        String capLabel = null;
+        String remark = plan.getRemark();
+        if (StringUtils.isNotEmpty(remark))
+        {
+            if (remark.contains("cap=FLEX"))
+            {
+                capLabel = "\u5206\u644a\u4f9d\u636e\uff1a\u5df2\u63d0\u4ea4\u53ef\u8c03\u80fd\u529b\u7533\u62a5";
+            }
+            else if (remark.contains("cap=METER"))
+            {
+                capLabel = "\u5206\u644a\u4f9d\u636e\uff1a\u6237\u53f7\u6700\u5927\u53ef\u4e0b\u8c03";
+            }
+        }
+        if (plan.getDemandId() != null)
+        {
+            VppGovDemand demand = schemeMapper.selectDemandById(plan.getDemandId());
+            if (demand != null)
+            {
+                plan.setDemandNo(demand.getDemandNo());
+                plan.setDemandTitle(demand.getTitle());
+                if (demand.getSchemeId() != null)
+                {
+                    VppControlScheme scheme = schemeMapper.selectSchemeById(demand.getSchemeId());
+                    if (scheme != null)
+                    {
+                        plan.setSchemeName(scheme.getSchemeName());
+                        note.append("\u8c03\u63a7\u65b9\u6848\uff1a").append(scheme.getSchemeName());
+                    }
+                }
+                if (note.length() > 0) note.append("\uff1b");
+                note.append("\u7535\u7f51\u9700\u6c42\uff1a")
+                    .append(StringUtils.isNotEmpty(demand.getTitle()) ? demand.getTitle() : "")
+                    .append(StringUtils.isNotEmpty(demand.getDemandNo()) ? "\uff08" + demand.getDemandNo() + "\uff09" : "");
+            }
+        }
+        if (capLabel != null)
+        {
+            if (note.length() > 0) note.append("\uff1b");
+            note.append(capLabel);
+        }
+        if (note.length() == 0 && StringUtils.isNotEmpty(remark)
+            && !remark.startsWith("devices:")
+            && !remark.contains("scheme=")
+            && !remark.contains("demand="))
+        {
+            note.append(remark);
+        }
+        if (note.length() > 0)
+        {
+            plan.setBuildNote(note.toString());
+        }
+    }
+
+    private static String formatDeviceLabel(VppDevice d)
+    {
+        String name = StringUtils.isNotEmpty(d.getDeviceName()) ? d.getDeviceName() : d.getDeviceCode();
+        if (StringUtils.isNotEmpty(d.getDeviceCode()) && !d.getDeviceCode().equals(name))
+        {
+            return name + "\uFF08" + d.getDeviceCode() + "\uFF09";
+        }
+        return name;
     }
 
     @Override

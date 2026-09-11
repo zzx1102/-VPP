@@ -13,6 +13,9 @@ public interface VppFlexMapper
 
     VppFlexDeclaration selectByMeterDate(@Param("meterId") Long meterId, @Param("tradeDate") String tradeDate);
 
+    /** 已提交申报的 96 点明细（无提交则空） */
+    List<VppFlexItem> selectSubmittedItemsByMeterDate(@Param("meterId") Long meterId, @Param("tradeDate") String tradeDate);
+
     List<VppFlexItem> selectItems(Long declarationId);
 
     int insertDeclaration(VppFlexDeclaration decl);

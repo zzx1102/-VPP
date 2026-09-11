@@ -261,3 +261,129 @@ html.dark .app-breadcrumb.el-breadcrumb .el-breadcrumb__inner a:hover {
   color: #5ec8f0;
 }
 
+/* Compat for pages using panel / status helpers (keep look aligned with theme above) */
+.panel-card {
+  background: var(--vpp-bg-panel-solid);
+  border: 1px solid var(--vpp-border-soft);
+  border-radius: 6px;
+  padding: 14px 16px;
+  margin-bottom: 12px;
+}
+
+.panel-card .panel-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+  font-weight: 600;
+  color: var(--vpp-text-strong);
+}
+
+.panel-card .panel-sub {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--vpp-text-muted);
+}
+
+.vpp-page .chart-host {
+  width: 100%;
+  height: 420px;
+}
+
+.vpp-page .flex-chart {
+  width: 100%;
+  height: 300px;
+}
+
+.vpp-tag-ok,
+.vpp-page .el-tag.vpp-tag-ok {
+  background: rgba(60, 184, 137, 0.16);
+  border-color: rgba(60, 184, 137, 0.4);
+  color: #6fd4a8;
+}
+
+.vpp-tag-info,
+.vpp-page .el-tag.vpp-tag-info {
+  background: rgba(58, 160, 216, 0.16);
+  border-color: rgba(58, 160, 216, 0.4);
+  color: #7ec8eb;
+}
+
+.vpp-tag-warn,
+.vpp-page .el-tag.vpp-tag-warn {
+  background: rgba(212, 168, 75, 0.16);
+  border-color: rgba(212, 168, 75, 0.42);
+  color: #e0bc6a;
+}
+
+.vpp-tag-mute,
+.vpp-page .el-tag.vpp-tag-mute {
+  background: rgba(143, 183, 230, 0.1);
+  border-color: rgba(143, 183, 230, 0.28);
+  color: #9bb8d4;
+}
+
+.vpp-page .el-alert.vpp-alert {
+  background: rgba(10, 31, 51, 0.85);
+  border: 1px solid var(--vpp-border-soft);
+  color: var(--vpp-text);
+}
+
+.vpp-page .kpi-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.vpp-page .kpi,
+.vpp-page .kpi-cell,
+.vpp-page .alloc-panel {
+  border-radius: 6px;
+  border: 1px solid rgba(58, 160, 216, 0.22);
+  background: rgba(10, 28, 48, 0.45);
+  padding: 12px 14px;
+}
+
+.vpp-page .kpi {
+  flex: 1 1 140px;
+  min-width: 120px;
+}
+
+.vpp-page .kpi-label {
+  color: var(--vpp-text-muted);
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+
+.vpp-page .kpi-value {
+  color: var(--vpp-text-strong);
+  font-variant-numeric: tabular-nums;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.vpp-page .kpi-value span,
+.vpp-page .kpi-value.small {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--vpp-text-muted);
+}
+
+.vpp-page .kpi-value.accent {
+  color: var(--vpp-mint);
+}
+
+.vpp-page .kpi.muted {
+  opacity: 0.9;
+}
+
+.vpp-page .form-tip,
+.vpp-page .alloc-hint {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--vpp-text-muted);
+  line-height: 1.45;
+}
+

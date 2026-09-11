@@ -7,5 +7,5 @@ import java.util.Map;
  */
 public interface IVppCarbonService
 {
-    Map<String, Object> summarize(String beginDate, String endDate);
+    Map<String, Object> summarize(String beginDate, String endDate, Long customerId, Long meterId);
 }

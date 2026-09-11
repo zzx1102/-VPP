@@ -106,10 +106,11 @@
 import { chatAssistant, draftScheme, confirmScheme } from '@/api/vpp/kb'
 
 const { proxy } = getCurrentInstance()
+const route = useRoute()
 const loading = ref(false)
 const confirming = ref(-1)
 const input = ref('')
-const mode = ref('qa')
+const mode = ref(route.query.mode === 'scheme' ? 'scheme' : 'qa')
 const scrollRef = ref(null)
 const modeOptions = [
   { v: 'BALANCED', l: '均衡分摊' },
@@ -332,3 +333,4 @@ function confirmDraft(m, idx) {
   .chat-layout { grid-template-columns: 1fr; }
 }
 </style>
+

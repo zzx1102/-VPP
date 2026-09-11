@@ -20,8 +20,6 @@
       <el-form-item>
         <el-button type="primary" icon="Search" @click="handleQuery">搜索</el-button>
         <el-button type="primary" plain icon="Plus" @click="handleAdd">新增条目</el-button>
-        <el-button type="success" plain @click="$router.push('/ai/chat')">打开服务助手</el-button>
-        <el-button plain @click="$router.push('/ai/advice')">调控规则建议</el-button>
       </el-form-item>
     </el-form>
 

@@ -150,6 +150,8 @@ public class VppDemoServiceImpl implements IVppDemoService
                 null, null, null, "2.000", "20", "72", "0.500", "0.000", "0.450", "0.450", "\u4e91\u5188\u7ad9\u533a"},
             {"M-YC-EV-01", "DEV-YC-EV-01", "\u505c\u8f66\u573a\u5145\u7535\u6869\u7fa4", "CHARGE", "EV_PILE", "DC-60kW", 8,
                 null, null, null, null, null, null, "0.420", "0.300", "0.100", "0.250", "\u5357\u95e8\u505c\u8f66\u573a"},
+            {"M-CZ-PV-01", "DEV-CZ-PV-01", "\u957f\u6cbb\u5c4b\u9876\u5149\u4f0f\u9635\u5217", "PV", "ROOFTOP_PV", "PV-860kW", 1,
+                null, null, null, null, null, null, "0.860", "0.620", "0.100", "0.050", "\u6f5e\u5dde\u56ed\u533a\u5c4b\u9876"},
             {"M-TY-DC-01", "DEV-TY-DC-01", "\u673a\u623f\u7cbe\u5bc6\u7a7a\u8c03", "LOAD", "AC_CENTRAL", "CRAC-A", 2,
                 "22", "20", "26", null, null, null, "0.220", "0.200", "0.020", "0.100", "\u664b\u4e2d\u6570\u636e\u4e2d\u5fc3"}
         };

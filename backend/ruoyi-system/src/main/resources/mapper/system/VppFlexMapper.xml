@@ -53,6 +53,16 @@
         <include refid="selectVo"/> where d.meter_id = #{meterId} and d.trade_date = #{tradeDate} limit 1
     </select>
 
+    <select id="selectSubmittedItemsByMeterDate" resultMap="FlexItemResult">
+        select i.item_id, i.declaration_id, i.point_index, i.up_mw, i.down_mw
+        from vpp_flex_item i
+        inner join vpp_flex_declaration d on d.declaration_id = i.declaration_id
+        where d.meter_id = #{meterId}
+          and d.trade_date = #{tradeDate}
+          and d.status = 'SUBMITTED'
+        order by i.point_index
+    </select>
+
     <select id="selectItems" resultMap="FlexItemResult">
         select item_id, declaration_id, point_index, up_mw, down_mw
         from vpp_flex_item where declaration_id = #{declarationId} order by point_index

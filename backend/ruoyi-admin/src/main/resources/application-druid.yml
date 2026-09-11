@@ -6,9 +6,9 @@ spring:
         druid:
             # 主库数据源
             master:
-                # 库名 gatherenergy‑vpp（中间为 Unicode 非断行连字符 U+2011，与 Navicat 中一致）
-                url: jdbc:mysql://localhost:3306/gatherenergy%E2%80%91vpp?useUnicode=true&characterEncoding=utf8&zeroDateTimeBehavior=convertToNull&useSSL=false&serverTimezone=GMT%2B8&allowPublicKeyRetrieval=true
-                username: root
+                # 远程 MySQL（Navicat 中 vpp 连接）：103.236.91.136:52617 / gatherenergy / 123456
+                url: jdbc:mysql://103.236.91.136:52617/gatherenergy?useUnicode=true&characterEncoding=utf8&zeroDateTimeBehavior=convertToNull&useSSL=false&serverTimezone=GMT%2B8&allowPublicKeyRetrieval=true
+                username: gatherenergy
                 password: 123456
             # 从库数据源
             slave:

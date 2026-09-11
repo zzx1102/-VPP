@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.system.mapper.VppPriceCompareMapper">
+
+    <resultMap type="VppPriceCurve" id="CurveResult">
+        <id property="id" column="id"/>
+        <result property="tradeDate" column="trade_date"/>
+        <result property="hourSlot" column="hour_slot"/>
+        <result property="roleType" column="role_type"/>
+        <result property="city" column="city"/>
+        <result property="priceCny" column="price_cny"/>
+        <result property="priceSrc" column="price_src"/>
+        <result property="currencySrc" column="currency_src"/>
+        <result property="sourceCode" column="source_code"/>
+        <result property="priceIndex" column="price_index"/>
+        <result property="remark" column="remark"/>
+        <result property="createTime" column="create_time"/>
+        <result property="updateTime" column="update_time"/>
+    </resultMap>
+
+    <resultMap type="VppPriceCompareDay" id="CompareResult">
+        <id property="id" column="id"/>
+        <result property="tradeDate" column="trade_date"/>
+        <result property="city" column="city"/>
+        <result property="mae" column="mae"/>
+        <result property="mape" column="mape"/>
+        <result property="rmse" column="rmse"/>
+        <result property="peakHourErr" column="peak_hour_err"/>
+        <result property="sampleHours" column="sample_hours"/>
+        <result property="statusCode" column="status_code"/>
+        <result property="actualSource" column="actual_source"/>
+        <result property="forecastSource" column="forecast_source"/>
+        <result property="createTime" column="create_time"/>
+        <result property="updateTime" column="update_time"/>
+    </resultMap>
+
+    <insert id="upsertCurve" parameterType="VppPriceCurve">
+        insert into vpp_price_curve(
+            trade_date, hour_slot, role_type, city, price_cny, price_src, currency_src,
+            source_code, price_index, remark, create_time, update_time
+        ) values (
+            #{tradeDate}, #{hourSlot}, #{roleType}, #{city}, #{priceCny}, #{priceSrc}, #{currencySrc},
+            #{sourceCode}, #{priceIndex}, #{remark}, sysdate(), sysdate()
+        )
+        on duplicate key update
+            price_cny = values(price_cny),
+            price_src = values(price_src),
+            currency_src = values(currency_src),
+            source_code = values(source_code),
+            price_index = values(price_index),
+            remark = values(remark),
+            update_time = sysdate()
+    </insert>
+
+    <delete id="deleteCurveByDayRole">
+        delete from vpp_price_curve
+        where trade_date = #{tradeDate} and role_type = #{roleType} and city = #{city}
+    </delete>
+
+    <select id="selectCurve" resultMap="CurveResult">
+        select id, trade_date, hour_slot, role_type, city, price_cny, price_src, currency_src,
+               source_code, price_index, remark, create_time, update_time
+        from vpp_price_curve
+        where trade_date = #{tradeDate} and city = #{city}
+        order by role_type, hour_slot
+    </select>
+
+    <select id="selectCurveByRole" resultMap="CurveResult">
+        select id, trade_date, hour_slot, role_type, city, price_cny, price_src, currency_src,
+               source_code, price_index, remark, create_time, update_time
+        from vpp_price_curve
+        where trade_date = #{tradeDate} and role_type = #{roleType} and city = #{city}
+        order by hour_slot
+    </select>
+
+    <insert id="upsertCompare" parameterType="VppPriceCompareDay">
+        insert into vpp_price_compare_day(
+            trade_date, city, mae, mape, rmse, peak_hour_err, sample_hours, status_code,
+            actual_source, forecast_source, create_time, update_time
+        ) values (
+            #{tradeDate}, #{city}, #{mae}, #{mape}, #{rmse}, #{peakHourErr}, #{sampleHours}, #{statusCode},
+            #{actualSource}, #{forecastSource}, sysdate(), sysdate()
+        )
+        on duplicate key update
+            mae = values(mae),
+            mape = values(mape),
+            rmse = values(rmse),
+            peak_hour_err = values(peak_hour_err),
+            sample_hours = values(sample_hours),
+            status_code = values(status_code),
+            actual_source = values(actual_source),
+            forecast_source = values(forecast_source),
+            update_time = sysdate()
+    </insert>
+
+    <select id="selectCompare" resultMap="CompareResult">
+        select id, trade_date, city, mae, mape, rmse, peak_hour_err, sample_hours, status_code,
+               actual_source, forecast_source, create_time, update_time
+        from vpp_price_compare_day
+        where trade_date = #{tradeDate} and city = #{city}
+        limit 1
+    </select>
+
+    <select id="selectCompareRecent" resultMap="CompareResult">
+        select id, trade_date, city, mae, mape, rmse, peak_hour_err, sample_hours, status_code,
+               actual_source, forecast_source, create_time, update_time
+        from vpp_price_compare_day
+        where city = #{city}
+        order by trade_date desc
+        limit #{limit}
+    </select>
+</mapper>

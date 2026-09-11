@@ -40,7 +40,7 @@ public class VppFlexController extends BaseController
     }
 
     @PreAuthorize("@ss.hasPermi('vpp:flex:list')")
-    @GetMapping("/{declarationId}")
+    @GetMapping("/{declarationId:\\d+}")
     public AjaxResult getInfo(@PathVariable Long declarationId)
     {
         return success(flexService.selectById(declarationId));

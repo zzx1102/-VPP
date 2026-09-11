@@ -1,9 +1,12 @@
 package com.ruoyi.system.service.support;
 
+import java.text.SimpleDateFormat;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.List;
-import com.ruoyi.common.utils.DateUtils;
+import java.util.TimeZone;
 import com.ruoyi.system.domain.VppLoadPoint;
 
 /**
@@ -13,7 +16,17 @@ import com.ruoyi.system.domain.VppLoadPoint;
  */
 public final class VppLoadTimeMask
 {
+    private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
+    private static final TimeZone TZ = TimeZone.getTimeZone(ZONE);
+
     private VppLoadTimeMask() {}
+
+    private static String formatDay(Date date)
+    {
+        SimpleDateFormat fmt = new SimpleDateFormat("yyyy-MM-dd");
+        fmt.setTimeZone(TZ);
+        return fmt.format(date);
+    }
 
     /** Mask by each row's tradeDate. */
     public static void maskUnrealizedActual(List<VppLoadPoint> list)
@@ -22,7 +35,7 @@ public final class VppLoadTimeMask
         {
             return;
         }
-        String today = DateUtils.getDate();
+        String today = LocalDate.now(ZONE).toString();
         int todayMaxIdx = currentPointIndex();
         for (VppLoadPoint p : list)
         {
@@ -30,7 +43,7 @@ public final class VppLoadTimeMask
             {
                 continue;
             }
-            String day = DateUtils.parseDateToStr(DateUtils.YYYY_MM_DD, p.getTradeDate());
+            String day = formatDay(p.getTradeDate());
             int maxIdx;
             if (day.compareTo(today) < 0)
             {
@@ -75,7 +88,7 @@ public final class VppLoadTimeMask
     /** e.g. 15:55 -> index 63 (slot 15:45). */
     public static int currentPointIndex()
     {
-        Calendar c = Calendar.getInstance();
+        Calendar c = Calendar.getInstance(TZ);
         return c.get(Calendar.HOUR_OF_DAY) * 4 + c.get(Calendar.MINUTE) / 15;
     }
 }

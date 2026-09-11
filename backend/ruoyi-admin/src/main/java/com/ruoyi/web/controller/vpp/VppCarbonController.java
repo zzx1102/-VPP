@@ -21,12 +21,14 @@ public class VppCarbonController extends BaseController
     @Autowired
     private IVppCarbonService carbonService;
 
-    @PreAuthorize("@ss.hasPermi('vpp:carbon:view')")
+    @PreAuthorize("@ss.hasPermi('vpp:carbon:view') or @ss.hasPermi('vpp:carbon:calc') or @ss.hasPermi('vpp:carbon:record')")
     @GetMapping("/summary")
     public AjaxResult summary(
         @RequestParam(required = false) String beginDate,
-        @RequestParam(required = false) String endDate)
+        @RequestParam(required = false) String endDate,
+        @RequestParam(required = false) Long customerId,
+        @RequestParam(required = false) Long meterId)
     {
-        return success(carbonService.summarize(beginDate, endDate));
+        return success(carbonService.summarize(beginDate, endDate, customerId, meterId));
     }
 }

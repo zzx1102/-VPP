@@ -5,6 +5,11 @@ export function listMeter(query) {
   return request({ url: '/vpp/meter/list', method: 'get', params: query })
 }
 
+/** 下拉用：固定 /options，避免与 /{id} 冲突 */
+export function meterOptions(query) {
+  return request({ url: '/vpp/meter/options', method: 'get', params: query || {} })
+}
+
 export function getMeter(meterId) {
   return request({ url: '/vpp/meter/' + meterId, method: 'get' })
 }

@@ -49,6 +49,10 @@ pnpm-debug.log*
 .env
 .env.*
 !.env.example
+# 前端构建配置：仅含页面标题与 API 前缀，无密钥，克隆后构建必需
+!frontend/.env.development
+!frontend/.env.production
+!frontend/.env.staging
 
 # Uploads / runtime
 **/uploadPath/
@@ -60,3 +64,13 @@ __pycache__/
 *.pyc
 .venv/
 venv/
+
+# 本地参考资料 / 外部项目（不入库，仅本机保留）
+/ThreeMaps/
+/ThreeMaps.zip
+/zzx/
+/作业/
+
+# 本地打包产物 / 一次性脚本
+/frontend/dist.zip
+/backend/_fix_encoding.ps1

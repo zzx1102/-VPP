@@ -43,8 +43,17 @@ public class VppMeterController extends BaseController
         return getDataTable(list);
     }
 
+    /** 下拉选项（轻量，避免与 /{id} 冲突） */
+    @PreAuthorize("@ss.hasPermi('vpp:meter:list')")
+    @GetMapping("/options")
+    public AjaxResult options(VppMeter meter)
+    {
+        meter.setStatus("0");
+        return success(meterService.selectVppMeterList(meter));
+    }
+
     @PreAuthorize("@ss.hasPermi('vpp:meter:query')")
-    @GetMapping(value = "/{meterId}")
+    @GetMapping("/{meterId:\\d+}")
     public AjaxResult getInfo(@PathVariable Long meterId)
     {
         return success(meterService.selectVppMeterById(meterId));

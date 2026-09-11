@@ -30,6 +30,15 @@ public class VppControlPlan extends BaseEntity
     /** transient: selected device ids for multi-device create */
     private java.util.List<Long> deviceIds;
 
+    /** transient: display names of participating devices */
+    private String participateDevices;
+
+    /** transient: human-readable build note for detail UI */
+    private String buildNote;
+    private String demandNo;
+    private String demandTitle;
+    private String schemeName;
+
     public Long getPlanId() { return planId; }
     public void setPlanId(Long planId) { this.planId = planId; }
     public String getPlanNo() { return planNo; }
@@ -58,4 +67,14 @@ public class VppControlPlan extends BaseEntity
     public void setDemandId(Long demandId) { this.demandId = demandId; }
     public java.util.List<Long> getDeviceIds() { return deviceIds; }
     public void setDeviceIds(java.util.List<Long> deviceIds) { this.deviceIds = deviceIds; }
+    public String getParticipateDevices() { return participateDevices; }
+    public void setParticipateDevices(String participateDevices) { this.participateDevices = participateDevices; }
+    public String getBuildNote() { return buildNote; }
+    public void setBuildNote(String buildNote) { this.buildNote = buildNote; }
+    public String getDemandNo() { return demandNo; }
+    public void setDemandNo(String demandNo) { this.demandNo = demandNo; }
+    public String getDemandTitle() { return demandTitle; }
+    public void setDemandTitle(String demandTitle) { this.demandTitle = demandTitle; }
+    public String getSchemeName() { return schemeName; }
+    public void setSchemeName(String schemeName) { this.schemeName = schemeName; }
 }

@@ -33,7 +33,7 @@ public class VppCarbonServiceImpl implements IVppCarbonService
     private VppLoadPointMapper loadPointMapper;
 
     @Override
-    public Map<String, Object> summarize(String beginDate, String endDate)
+    public Map<String, Object> summarize(String beginDate, String endDate, Long customerId, Long meterId)
     {
         LocalDate end = StringUtils.isNotEmpty(endDate) ? LocalDate.parse(endDate) : LocalDate.now();
         LocalDate begin = StringUtils.isNotEmpty(beginDate) ? LocalDate.parse(beginDate) : end.minusDays(6);
@@ -47,8 +47,8 @@ public class VppCarbonServiceImpl implements IVppCarbonService
         String e = end.format(DAY);
         BigDecimal factor = DEFAULT_FACTOR;
 
-        List<Map<String, Object>> rawMeters = loadPointMapper.selectCarbonByMeter(b, e);
-        List<Map<String, Object>> rawDays = loadPointMapper.selectCarbonByDay(b, e);
+        List<Map<String, Object>> rawMeters = loadPointMapper.selectCarbonByMeter(b, e, customerId, meterId);
+        List<Map<String, Object>> rawDays = loadPointMapper.selectCarbonByDay(b, e, customerId, meterId);
 
         BigDecimal emitMwh = BigDecimal.ZERO;
         BigDecimal reduceMwh = BigDecimal.ZERO;
@@ -91,6 +91,8 @@ public class VppCarbonServiceImpl implements IVppCarbonService
                 item.put("meterId", row.get("meterId"));
                 item.put("meterName", row.get("meterName"));
                 item.put("meterNo", row.get("meterNo"));
+                item.put("customerId", row.get("customerId"));
+                item.put("customerName", row.get("customerName"));
                 item.put("resourceType", type);
                 item.put("actualMwh", scale(actualMwh));
                 item.put("afterMwh", scale(afterMwh));
