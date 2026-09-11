@@ -1,0 +1,146 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.system.mapper.VppControlMapper">
+
+    <resultMap type="VppControlPlan" id="PlanResult">
+        <id property="planId" column="plan_id"/>
+        <result property="planNo" column="plan_no"/>
+        <result property="planName" column="plan_name"/>
+        <result property="tradeDate" column="trade_date"/>
+        <result property="direction" column="direction"/>
+        <result property="status" column="status"/>
+        <result property="successRate" column="success_rate"/>
+        <result property="remark" column="remark"/>
+        <result property="demandId" column="demand_id"/>
+        <result property="createBy" column="create_by"/>
+        <result property="createTime" column="create_time"/>
+        <result property="updateBy" column="update_by"/>
+        <result property="updateTime" column="update_time"/>
+    </resultMap>
+
+    <resultMap type="VppControlPlanItem" id="PlanItemResult">
+        <id property="itemId" column="item_id"/>
+        <result property="planId" column="plan_id"/>
+        <result property="meterId" column="meter_id"/>
+        <result property="meterName" column="meter_name"/>
+        <result property="pointIndex" column="point_index"/>
+        <result property="targetDownMw" column="target_down_mw"/>
+    </resultMap>
+
+    <resultMap type="VppControlExecution" id="ExecResult">
+        <id property="execId" column="exec_id"/>
+        <result property="planItemId" column="plan_item_id"/>
+        <result property="planId" column="plan_id"/>
+        <result property="meterId" column="meter_id"/>
+        <result property="meterName" column="meter_name"/>
+        <result property="planName" column="plan_name"/>
+        <result property="pointIndex" column="point_index"/>
+        <result property="targetDownMw" column="target_down_mw"/>
+        <result property="execDownMw" column="exec_down_mw"/>
+        <result property="resultTag" column="result_tag"/>
+        <result property="createTime" column="create_time"/>
+        <result property="tradeDate" column="trade_date"/>
+    </resultMap>
+
+    <select id="selectPlanList" parameterType="VppControlPlan" resultMap="PlanResult">
+        select plan_id, plan_no, plan_name, trade_date, direction, status, success_rate, remark, demand_id,
+               create_by, create_time, update_by, update_time
+        from vpp_control_plan
+        <where>
+            <if test="planNo != null and planNo != ''">and plan_no like concat('%', #{planNo}, '%')</if>
+            <if test="planName != null and planName != ''">and plan_name like concat('%', #{planName}, '%')</if>
+            <if test="status != null and status != ''">and status = #{status}</if>
+            <if test="demandId != null">and demand_id = #{demandId}</if>
+            <if test="params.beginTradeDate != null and params.beginTradeDate != ''">and trade_date &gt;= #{params.beginTradeDate}</if>
+            <if test="params.endTradeDate != null and params.endTradeDate != ''">and trade_date &lt;= #{params.endTradeDate}</if>
+        </where>
+        order by plan_id desc
+    </select>
+
+    <select id="selectPlanById" resultMap="PlanResult">
+        select plan_id, plan_no, plan_name, trade_date, direction, status, success_rate, remark, demand_id,
+               create_by, create_time, update_by, update_time
+        from vpp_control_plan where plan_id = #{planId}
+    </select>
+
+    <select id="selectPlanItems" resultMap="PlanItemResult">
+        select i.item_id, i.plan_id, i.meter_id, m.meter_name, i.point_index, i.target_down_mw
+        from vpp_control_plan_item i
+        left join vpp_meter m on m.meter_id = i.meter_id
+        where i.plan_id = #{planId}
+        order by i.point_index, i.meter_id
+    </select>
+
+    <insert id="insertPlan" parameterType="VppControlPlan" useGeneratedKeys="true" keyProperty="planId">
+        insert into vpp_control_plan(plan_no, plan_name, trade_date, direction, status, remark, demand_id, create_by, create_time)
+        values(#{planNo}, #{planName}, #{tradeDate}, #{direction}, #{status}, #{remark}, #{demandId}, #{createBy}, sysdate())
+    </insert>
+
+    <update id="updatePlan" parameterType="VppControlPlan">
+        update vpp_control_plan
+        <set>
+            <if test="planName != null">plan_name = #{planName},</if>
+            <if test="direction != null">direction = #{direction},</if>
+            <if test="status != null">status = #{status},</if>
+            <if test="successRate != null">success_rate = #{successRate},</if>
+            <if test="remark != null">remark = #{remark},</if>
+            <if test="updateBy != null">update_by = #{updateBy},</if>
+            update_time = sysdate()
+        </set>
+        where plan_id = #{planId}
+    </update>
+
+    <delete id="deletePlan">delete from vpp_control_plan where plan_id = #{planId}</delete>
+    <delete id="deletePlanItems">delete from vpp_control_plan_item where plan_id = #{planId}</delete>
+    <delete id="deleteExecutions">delete from vpp_control_execution where plan_id = #{planId}</delete>
+
+    <insert id="batchInsertPlanItems">
+        insert into vpp_control_plan_item(plan_id, meter_id, point_index, target_down_mw) values
+        <foreach collection="list" item="item" separator=",">
+            (#{item.planId}, #{item.meterId}, #{item.pointIndex}, #{item.targetDownMw})
+        </foreach>
+    </insert>
+
+    <insert id="batchInsertExecutions">
+        insert into vpp_control_execution(plan_item_id, plan_id, meter_id, point_index, target_down_mw, exec_down_mw, result_tag, create_time)
+        values
+        <foreach collection="list" item="item" separator=",">
+            (#{item.planItemId}, #{item.planId}, #{item.meterId}, #{item.pointIndex},
+             #{item.targetDownMw}, #{item.execDownMw}, #{item.resultTag}, sysdate())
+        </foreach>
+    </insert>
+
+    <select id="selectExecutionList" parameterType="VppControlExecution" resultMap="ExecResult">
+        select e.exec_id, e.plan_item_id, e.plan_id, e.meter_id, m.meter_name, p.plan_name, p.trade_date,
+               e.point_index, e.target_down_mw, e.exec_down_mw, e.result_tag, e.create_time
+        from vpp_control_execution e
+        left join vpp_meter m on m.meter_id = e.meter_id
+        left join vpp_control_plan p on p.plan_id = e.plan_id
+        <where>
+            <if test="planId != null">and e.plan_id = #{planId}</if>
+            <if test="meterId != null">and e.meter_id = #{meterId}</if>
+            <if test="resultTag != null and resultTag != ''">and e.result_tag = #{resultTag}</if>
+        </where>
+        order by e.plan_id desc, e.point_index
+    </select>
+
+    <select id="selectControlTrend" resultType="java.util.HashMap">
+        select date_format(p.trade_date, '%m-%d') as label,
+               round(sum(e.target_down_mw), 3) as targetMw,
+               round(sum(e.exec_down_mw), 3) as execMw
+        from vpp_control_execution e
+        inner join vpp_control_plan p on p.plan_id = e.plan_id
+        where p.trade_date &gt;= date_sub(curdate(), interval 6 day)
+        group by p.trade_date
+        order by p.trade_date
+    </select>
+
+    <select id="selectControlByType" resultType="java.util.HashMap">
+        select m.resource_type as name,
+               round(ifnull(sum(e.target_down_mw), 0), 3) as targetMw,
+               round(ifnull(sum(e.exec_down_mw), 0), 3) as execMw
+        from vpp_control_execution e
+        inner join vpp_meter m on m.meter_id = e.meter_id
+        group by m.resource_type
+    </select>
+</mapper>

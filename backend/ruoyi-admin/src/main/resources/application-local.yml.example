@@ -1,0 +1,6 @@
+# Local DeepSeek key example (copy to application-local.yml)
+vpp:
+  deepseek:
+    enabled: true
+    api-key: sk-your-deepseek-key
+    model: deepseek-chat

@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.system.mapper.VppLoadPointMapper">
+
+    <resultMap type="VppLoadPoint" id="VppLoadPointResult">
+        <id property="id" column="id"/>
+        <result property="meterId" column="meter_id"/>
+        <result property="meterName" column="meter_name"/>
+        <result property="tradeDate" column="trade_date"/>
+        <result property="pointIndex" column="point_index"/>
+        <result property="baselineMw" column="baseline_mw"/>
+        <result property="actualMw" column="actual_mw"/>
+        <result property="actualAfterMw" column="actual_after_mw"/>
+        <result property="source" column="source"/>
+        <result property="createTime" column="create_time"/>
+    </resultMap>
+
+    <select id="selectDaily" resultMap="VppLoadPointResult">
+        select l.id, l.meter_id, m.meter_name, l.trade_date, l.point_index,
+               l.baseline_mw, l.actual_mw, l.actual_after_mw, l.source, l.create_time
+        from vpp_load_point l
+        left join vpp_meter m on m.meter_id = l.meter_id
+        where l.meter_id = #{meterId} and l.trade_date = #{tradeDate}
+        order by l.point_index
+    </select>
+
+    <select id="selectCompare" resultMap="VppLoadPointResult">
+        select l.id, l.meter_id, m.meter_name, l.trade_date, l.point_index,
+               l.baseline_mw, l.actual_mw, l.actual_after_mw, l.source, l.create_time
+        from vpp_load_point l
+        left join vpp_meter m on m.meter_id = l.meter_id
+        where l.meter_id = #{meterId}
+          and l.trade_date &gt;= #{beginDate}
+          and l.trade_date &lt;= #{endDate}
+        order by l.trade_date, l.point_index
+    </select>
+
+    <delete id="deleteByMeterDate">
+        delete from vpp_load_point where meter_id = #{meterId} and trade_date = #{tradeDate}
+    </delete>
+
+    <insert id="batchInsert">
+        insert into vpp_load_point(meter_id, trade_date, point_index, baseline_mw, actual_mw, actual_after_mw, source, create_time)
+        values
+        <foreach collection="list" item="item" separator=",">
+            (#{item.meterId}, #{item.tradeDate}, #{item.pointIndex}, #{item.baselineMw}, #{item.actualMw},
+             #{item.actualAfterMw}, #{item.source}, sysdate())
+        </foreach>
+    </insert>
+
+    <update id="updateAfterMw" parameterType="VppLoadPoint">
+        update vpp_load_point
+        set actual_after_mw = #{actualAfterMw}
+        where meter_id = #{meterId} and trade_date = #{tradeDate} and point_index = #{pointIndex}
+    </update>
+
+    <select id="selectAggTodayLoad" resultMap="VppLoadPointResult">
+        select point_index,
+               sum(actual_mw) as actual_mw,
+               sum(ifnull(actual_after_mw, actual_mw)) as actual_after_mw,
+               sum(baseline_mw) as baseline_mw
+        from vpp_load_point
+        where trade_date = curdate()
+        group by point_index
+        order by point_index
+    </select>
+
+    <select id="countByMeterDate" resultType="int">
+        select count(1) from vpp_load_point
+        where meter_id = #{meterId} and trade_date = #{tradeDate}
+    </select>
+
+    <select id="selectCarbonByMeter" resultType="java.util.HashMap">
+        select l.meter_id as meterId,
+               m.meter_name as meterName,
+               m.meter_no as meterNo,
+               ifnull(m.resource_type, 'LOAD') as resourceType,
+               sum(ifnull(l.actual_mw, 0)) as sumActualMw,
+               sum(ifnull(l.actual_after_mw, ifnull(l.actual_mw, 0))) as sumAfterMw,
+               sum(ifnull(l.baseline_mw, 0)) as sumBaselineMw,
+               count(1) as pointCount
+        from vpp_load_point l
+        left join vpp_meter m on m.meter_id = l.meter_id
+        where l.trade_date &gt;= #{beginDate}
+          and l.trade_date &lt;= #{endDate}
+        group by l.meter_id, m.meter_name, m.meter_no, m.resource_type
+        order by l.meter_id
+    </select>
+
+    <select id="selectCarbonByDay" resultType="java.util.HashMap">
+        select date_format(l.trade_date, '%Y-%m-%d') as tradeDate,
+               sum(ifnull(l.actual_mw, 0)) as sumActualMw,
+               sum(ifnull(l.actual_after_mw, ifnull(l.actual_mw, 0))) as sumAfterMw,
+               sum(case when ifnull(m.resource_type, '') = 'PV' then ifnull(l.actual_mw, 0) else 0 end) as sumPvMw
+        from vpp_load_point l
+        left join vpp_meter m on m.meter_id = l.meter_id
+        where l.trade_date &gt;= #{beginDate}
+          and l.trade_date &lt;= #{endDate}
+        group by l.trade_date
+        order by l.trade_date
+    </select>
+</mapper>

@@ -1,0 +1,139 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.system.mapper.VppDeviceMapper">
+
+    <resultMap type="VppDevice" id="VppDeviceResult">
+        <id     property="deviceId"         column="device_id"/>
+        <result property="meterId"          column="meter_id"/>
+        <result property="meterNo"          column="meter_no"/>
+        <result property="meterName"        column="meter_name"/>
+        <result property="customerName"     column="customer_name"/>
+        <result property="deviceCode"       column="device_code"/>
+        <result property="deviceName"       column="device_name"/>
+        <result property="resourceType"     column="resource_type"/>
+        <result property="deviceSubtype"    column="device_subtype"/>
+        <result property="deviceModel"      column="device_model"/>
+        <result property="deviceCount"      column="device_count"/>
+        <result property="controlMode"      column="control_mode"/>
+        <result property="setpointDefault"  column="setpoint_default"/>
+        <result property="setpointMin"      column="setpoint_min"/>
+        <result property="setpointMax"      column="setpoint_max"/>
+        <result property="capacityMwh"      column="capacity_mwh"/>
+        <result property="socMinPct"        column="soc_min_pct"/>
+        <result property="socPct"           column="soc_pct"/>
+        <result property="ratedMw"          column="rated_mw"/>
+        <result property="simPowerMw"       column="sim_power_mw"/>
+        <result property="maxUpMw"          column="max_up_mw"/>
+        <result property="maxDownMw"        column="max_down_mw"/>
+        <result property="locationNote"     column="location_note"/>
+        <result property="remark"           column="remark"/>
+        <result property="status"           column="status"/>
+        <result property="runStatus"        column="run_status"/>
+        <result property="createBy"         column="create_by"/>
+        <result property="createTime"       column="create_time"/>
+        <result property="updateBy"         column="update_by"/>
+        <result property="updateTime"       column="update_time"/>
+    </resultMap>
+
+    <sql id="selectVo">
+        select d.device_id, d.meter_id, m.meter_no, m.meter_name, c.customer_name,
+               d.device_code, d.device_name, d.resource_type, d.device_subtype, d.device_model, d.device_count,
+               d.control_mode, d.setpoint_default, d.setpoint_min, d.setpoint_max,
+               d.capacity_mwh, d.soc_min_pct, d.soc_pct, d.rated_mw, d.sim_power_mw, d.max_up_mw, d.max_down_mw,
+               d.location_note, d.remark, d.status, d.run_status,
+               d.create_by, d.create_time, d.update_by, d.update_time
+        from vpp_device d
+        left join vpp_meter m on m.meter_id = d.meter_id
+        left join vpp_customer c on c.customer_id = m.customer_id
+    </sql>
+
+    <select id="selectVppDeviceById" parameterType="Long" resultMap="VppDeviceResult">
+        <include refid="selectVo"/> where d.device_id = #{deviceId}
+    </select>
+
+    <select id="selectVppDeviceList" parameterType="VppDevice" resultMap="VppDeviceResult">
+        <include refid="selectVo"/>
+        <where>
+            <if test="meterId != null">and d.meter_id = #{meterId}</if>
+            <if test="deviceCode != null and deviceCode != ''">and d.device_code like concat('%', #{deviceCode}, '%')</if>
+            <if test="deviceName != null and deviceName != ''">and d.device_name like concat('%', #{deviceName}, '%')</if>
+            <if test="resourceType != null and resourceType != ''">and d.resource_type = #{resourceType}</if>
+            <if test="deviceSubtype != null and deviceSubtype != ''">and d.device_subtype = #{deviceSubtype}</if>
+            <if test="status != null and status != ''">and d.status = #{status}</if>
+            <if test="meterNo != null and meterNo != ''">and m.meter_no like concat('%', #{meterNo}, '%')</if>
+        </where>
+        order by d.device_id desc
+    </select>
+
+    <select id="selectByMeterId" parameterType="Long" resultMap="VppDeviceResult">
+        <include refid="selectVo"/>
+        where d.meter_id = #{meterId} and d.status = '0'
+        order by d.device_id asc
+    </select>
+
+    <select id="countByMeterId" parameterType="Long" resultType="int">
+        select count(1) from vpp_device where meter_id = #{meterId}
+    </select>
+
+    <select id="checkDeviceCodeUnique" parameterType="String" resultMap="VppDeviceResult">
+        <include refid="selectVo"/> where d.device_code = #{deviceCode} limit 1
+    </select>
+
+    <insert id="insertVppDevice" parameterType="VppDevice" useGeneratedKeys="true" keyProperty="deviceId">
+        insert into vpp_device(
+            meter_id, device_code, device_name, resource_type, device_subtype, device_model, device_count,
+            control_mode, setpoint_default, setpoint_min, setpoint_max, capacity_mwh, soc_min_pct, soc_pct,
+            rated_mw, sim_power_mw, max_up_mw, max_down_mw, location_note, remark, status, run_status, create_by, create_time
+        ) values (
+            #{meterId}, #{deviceCode}, #{deviceName}, #{resourceType}, #{deviceSubtype}, #{deviceModel}, #{deviceCount},
+            #{controlMode}, #{setpointDefault}, #{setpointMin}, #{setpointMax}, #{capacityMwh}, #{socMinPct}, #{socPct},
+            #{ratedMw}, #{simPowerMw}, #{maxUpMw}, #{maxDownMw}, #{locationNote}, #{remark}, #{status},
+            #{runStatus}, #{createBy}, sysdate()
+        )
+    </insert>
+
+    <update id="updateVppDevice" parameterType="VppDevice">
+        update vpp_device
+        <set>
+            <if test="meterId != null">meter_id = #{meterId},</if>
+            <if test="deviceCode != null and deviceCode != ''">device_code = #{deviceCode},</if>
+            <if test="deviceName != null and deviceName != ''">device_name = #{deviceName},</if>
+            <if test="resourceType != null and resourceType != ''">resource_type = #{resourceType},</if>
+            <if test="deviceSubtype != null">device_subtype = #{deviceSubtype},</if>
+            <if test="deviceModel != null">device_model = #{deviceModel},</if>
+            <if test="deviceCount != null">device_count = #{deviceCount},</if>
+            <if test="controlMode != null">control_mode = #{controlMode},</if>
+            <if test="setpointDefault != null">setpoint_default = #{setpointDefault},</if>
+            <if test="setpointMin != null">setpoint_min = #{setpointMin},</if>
+            <if test="setpointMax != null">setpoint_max = #{setpointMax},</if>
+            <if test="capacityMwh != null">capacity_mwh = #{capacityMwh},</if>
+            <if test="socMinPct != null">soc_min_pct = #{socMinPct},</if>
+            <if test="socPct != null">soc_pct = #{socPct},</if>
+            <if test="ratedMw != null">rated_mw = #{ratedMw},</if>
+            <if test="simPowerMw != null">sim_power_mw = #{simPowerMw},</if>
+            <if test="maxUpMw != null">max_up_mw = #{maxUpMw},</if>
+            <if test="maxDownMw != null">max_down_mw = #{maxDownMw},</if>
+            <if test="locationNote != null">location_note = #{locationNote},</if>
+            <if test="remark != null">remark = #{remark},</if>
+            <if test="status != null">status = #{status},</if>
+            <if test="runStatus != null">run_status = #{runStatus},</if>
+            <if test="updateBy != null">update_by = #{updateBy},</if>
+            update_time = sysdate()
+        </set>
+        where device_id = #{deviceId}
+    </update>
+
+    <delete id="deleteVppDeviceById" parameterType="Long">
+        delete from vpp_device where device_id = #{deviceId}
+    </delete>
+
+    <delete id="deleteVppDeviceByIds" parameterType="Long">
+        delete from vpp_device where device_id in
+        <foreach collection="array" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </delete>
+
+    <delete id="deleteByMeterIds" parameterType="Long">
+        delete from vpp_device where meter_id in
+        <foreach collection="array" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </delete>
+</mapper>

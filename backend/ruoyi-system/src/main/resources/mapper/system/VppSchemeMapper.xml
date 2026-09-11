@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.system.mapper.VppSchemeMapper">
+
+    <resultMap type="VppControlScheme" id="SchemeResult">
+        <id property="schemeId" column="scheme_id"/>
+        <result property="schemeCode" column="scheme_code"/>
+        <result property="schemeName" column="scheme_name"/>
+        <result property="allocMode" column="alloc_mode"/>
+        <result property="description" column="description"/>
+        <result property="status" column="status"/>
+        <result property="createBy" column="create_by"/>
+        <result property="createTime" column="create_time"/>
+        <result property="updateBy" column="update_by"/>
+        <result property="updateTime" column="update_time"/>
+        <result property="remark" column="remark"/>
+    </resultMap>
+
+    <resultMap type="VppGovDemand" id="DemandResult">
+        <id property="demandId" column="demand_id"/>
+        <result property="demandNo" column="demand_no"/>
+        <result property="title" column="title"/>
+        <result property="tradeDate" column="trade_date"/>
+        <result property="startPoint" column="start_point"/>
+        <result property="endPoint" column="end_point"/>
+        <result property="targetDownMw" column="target_down_mw"/>
+        <result property="schemeId" column="scheme_id"/>
+        <result property="schemeName" column="scheme_name"/>
+        <result property="status" column="status"/>
+        <result property="remark" column="remark"/>
+        <result property="createBy" column="create_by"/>
+        <result property="createTime" column="create_time"/>
+        <result property="updateBy" column="update_by"/>
+        <result property="updateTime" column="update_time"/>
+    </resultMap>
+
+    <select id="selectSchemeList" parameterType="VppControlScheme" resultMap="SchemeResult">
+        select * from vpp_control_scheme
+        <where>
+            <if test="schemeCode != null and schemeCode != ''">and scheme_code like concat('%', #{schemeCode}, '%')</if>
+            <if test="schemeName != null and schemeName != ''">and scheme_name like concat('%', #{schemeName}, '%')</if>
+            <if test="allocMode != null and allocMode != ''">and alloc_mode = #{allocMode}</if>
+            <if test="status != null and status != ''">and status = #{status}</if>
+        </where>
+        order by scheme_id
+    </select>
+
+    <select id="selectSchemeById" parameterType="Long" resultMap="SchemeResult">
+        select * from vpp_control_scheme where scheme_id = #{schemeId}
+    </select>
+
+    <insert id="insertScheme" parameterType="VppControlScheme" useGeneratedKeys="true" keyProperty="schemeId">
+        insert into vpp_control_scheme(scheme_code, scheme_name, alloc_mode, description, status, create_by, create_time)
+        values(#{schemeCode}, #{schemeName}, #{allocMode}, #{description}, #{status}, #{createBy}, sysdate())
+    </insert>
+
+    <update id="updateScheme" parameterType="VppControlScheme">
+        update vpp_control_scheme
+        <set>
+            <if test="schemeName != null">scheme_name=#{schemeName},</if>
+            <if test="allocMode != null">alloc_mode=#{allocMode},</if>
+            <if test="description != null">description=#{description},</if>
+            <if test="status != null">status=#{status},</if>
+            <if test="updateBy != null">update_by=#{updateBy},</if>
+            update_time=sysdate()
+        </set>
+        where scheme_id=#{schemeId}
+    </update>
+
+    <delete id="deleteSchemeById" parameterType="Long">
+        delete from vpp_control_scheme where scheme_id=#{schemeId}
+    </delete>
+
+    <select id="selectDemandList" parameterType="VppGovDemand" resultMap="DemandResult">
+        select d.*, s.scheme_name
+        from vpp_gov_demand d
+        left join vpp_control_scheme s on s.scheme_id = d.scheme_id
+        <where>
+            <if test="demandNo != null and demandNo != ''">and d.demand_no like concat('%', #{demandNo}, '%')</if>
+            <if test="title != null and title != ''">and d.title like concat('%', #{title}, '%')</if>
+            <if test="status != null and status != ''">and d.status = #{status}</if>
+            <if test="params.beginTradeDate != null and params.beginTradeDate != ''">and d.trade_date &gt;= #{params.beginTradeDate}</if>
+            <if test="params.endTradeDate != null and params.endTradeDate != ''">and d.trade_date &lt;= #{params.endTradeDate}</if>
+        </where>
+        order by d.demand_id desc
+    </select>
+
+    <select id="selectDemandById" parameterType="Long" resultMap="DemandResult">
+        select d.*, s.scheme_name
+        from vpp_gov_demand d
+        left join vpp_control_scheme s on s.scheme_id = d.scheme_id
+        where d.demand_id = #{demandId}
+    </select>
+
+    <insert id="insertDemand" parameterType="VppGovDemand" useGeneratedKeys="true" keyProperty="demandId">
+        insert into vpp_gov_demand(demand_no, title, trade_date, start_point, end_point, target_down_mw, scheme_id, status, remark, create_by, create_time)
+        values(#{demandNo}, #{title}, #{tradeDate}, #{startPoint}, #{endPoint}, #{targetDownMw}, #{schemeId}, #{status}, #{remark}, #{createBy}, sysdate())
+    </insert>
+
+    <update id="updateDemand" parameterType="VppGovDemand">
+        update vpp_gov_demand
+        <set>
+            <if test="title != null">title=#{title},</if>
+            <if test="tradeDate != null">trade_date=#{tradeDate},</if>
+            <if test="startPoint != null">start_point=#{startPoint},</if>
+            <if test="endPoint != null">end_point=#{endPoint},</if>
+            <if test="targetDownMw != null">target_down_mw=#{targetDownMw},</if>
+            <if test="schemeId != null">scheme_id=#{schemeId},</if>
+            <if test="status != null">status=#{status},</if>
+            <if test="remark != null">remark=#{remark},</if>
+            <if test="updateBy != null">update_by=#{updateBy},</if>
+            update_time=sysdate()
+        </set>
+        where demand_id=#{demandId}
+    </update>
+
+    <delete id="deleteDemandById" parameterType="Long">
+        delete from vpp_gov_demand where demand_id=#{demandId}
+    </delete>
+</mapper>

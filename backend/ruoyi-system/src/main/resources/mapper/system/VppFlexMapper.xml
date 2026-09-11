@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.system.mapper.VppFlexMapper">
+
+    <resultMap type="VppFlexDeclaration" id="FlexDeclResult">
+        <id property="declarationId" column="declaration_id"/>
+        <result property="meterId" column="meter_id"/>
+        <result property="meterName" column="meter_name"/>
+        <result property="customerName" column="customer_name"/>
+        <result property="tradeDate" column="trade_date"/>
+        <result property="status" column="status"/>
+        <result property="maxUpMw" column="max_up_mw"/>
+        <result property="maxDownMw" column="max_down_mw"/>
+        <result property="createBy" column="create_by"/>
+        <result property="createTime" column="create_time"/>
+        <result property="updateBy" column="update_by"/>
+        <result property="updateTime" column="update_time"/>
+    </resultMap>
+
+    <resultMap type="VppFlexItem" id="FlexItemResult">
+        <id property="itemId" column="item_id"/>
+        <result property="declarationId" column="declaration_id"/>
+        <result property="pointIndex" column="point_index"/>
+        <result property="upMw" column="up_mw"/>
+        <result property="downMw" column="down_mw"/>
+    </resultMap>
+
+    <sql id="selectVo">
+        select d.declaration_id, d.meter_id, m.meter_name, c.customer_name, d.trade_date, d.status,
+               m.max_up_mw, m.max_down_mw, d.create_by, d.create_time, d.update_by, d.update_time
+        from vpp_flex_declaration d
+        left join vpp_meter m on m.meter_id = d.meter_id
+        left join vpp_customer c on c.customer_id = m.customer_id
+    </sql>
+
+    <select id="selectList" parameterType="VppFlexDeclaration" resultMap="FlexDeclResult">
+        <include refid="selectVo"/>
+        <where>
+            <if test="meterId != null">and d.meter_id = #{meterId}</if>
+            <if test="status != null and status != ''">and d.status = #{status}</if>
+            <if test="tradeDate != null">and d.trade_date = #{tradeDate}</if>
+            <if test="params.beginTradeDate != null and params.beginTradeDate != ''">and d.trade_date &gt;= #{params.beginTradeDate}</if>
+            <if test="params.endTradeDate != null and params.endTradeDate != ''">and d.trade_date &lt;= #{params.endTradeDate}</if>
+        </where>
+        order by d.trade_date desc, d.declaration_id desc
+    </select>
+
+    <select id="selectById" resultMap="FlexDeclResult">
+        <include refid="selectVo"/> where d.declaration_id = #{declarationId}
+    </select>
+
+    <select id="selectByMeterDate" resultMap="FlexDeclResult">
+        <include refid="selectVo"/> where d.meter_id = #{meterId} and d.trade_date = #{tradeDate} limit 1
+    </select>
+
+    <select id="selectItems" resultMap="FlexItemResult">
+        select item_id, declaration_id, point_index, up_mw, down_mw
+        from vpp_flex_item where declaration_id = #{declarationId} order by point_index
+    </select>
+
+    <insert id="insertDeclaration" parameterType="VppFlexDeclaration" useGeneratedKeys="true" keyProperty="declarationId">
+        insert into vpp_flex_declaration(meter_id, trade_date, status, create_by, create_time)
+        values(#{meterId}, #{tradeDate}, #{status}, #{createBy}, sysdate())
+    </insert>
+
+    <update id="updateDeclaration" parameterType="VppFlexDeclaration">
+        update vpp_flex_declaration
+        <set>
+            <if test="status != null">status = #{status},</if>
+            <if test="updateBy != null">update_by = #{updateBy},</if>
+            update_time = sysdate()
+        </set>
+        where declaration_id = #{declarationId}
+    </update>
+
+    <delete id="deleteItems">
+        delete from vpp_flex_item where declaration_id = #{declarationId}
+    </delete>
+
+    <insert id="batchInsertItems">
+        insert into vpp_flex_item(declaration_id, point_index, up_mw, down_mw) values
+        <foreach collection="list" item="item" separator=",">
+            (#{item.declarationId}, #{item.pointIndex}, #{item.upMw}, #{item.downMw})
+        </foreach>
+    </insert>
+
+    <delete id="deleteDeclaration">
+        delete from vpp_flex_declaration where declaration_id = #{declarationId}
+    </delete>
+</mapper>

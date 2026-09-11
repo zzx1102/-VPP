@@ -1,0 +1,46 @@
+/** VPP API - 电网调控需求与方案库 */
+import request from '@/utils/request'
+
+export function listScheme(query) {
+  return request({ url: '/vpp/gov/scheme/list', method: 'get', params: query })
+}
+
+export function getScheme(id) {
+  return request({ url: '/vpp/gov/scheme/' + id, method: 'get' })
+}
+
+export function updateScheme(data) {
+  return request({ url: '/vpp/gov/scheme', method: 'put', data })
+}
+
+export function addScheme(data) {
+  return request({ url: '/vpp/gov/scheme', method: 'post', data })
+}
+
+export function listDemand(query) {
+  return request({ url: '/vpp/gov/demand/list', method: 'get', params: query })
+}
+
+export function getDemand(id) {
+  return request({ url: '/vpp/gov/demand/' + id, method: 'get' })
+}
+
+export function addDemand(data) {
+  return request({ url: '/vpp/gov/demand', method: 'post', data })
+}
+
+export function updateDemand(data) {
+  return request({ url: '/vpp/gov/demand', method: 'put', data })
+}
+
+export function delDemand(id) {
+  return request({ url: '/vpp/gov/demand/' + id, method: 'delete' })
+}
+
+export function planDemand(id) {
+  return request({ url: '/vpp/gov/demand/plan/' + id, method: 'put' })
+}
+
+export function dispatchDemand(id) {
+  return request({ url: '/vpp/gov/demand/dispatch/' + id, method: 'put' })
+}

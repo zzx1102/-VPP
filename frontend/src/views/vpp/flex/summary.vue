@@ -1,0 +1,143 @@
+<template>
+<!-- VPP-MODULE: 申报汇总：列表查看、提交草稿、删除 -->
+  <div class="app-container vpp-page">
+    <div class="page-hero">
+      <div>
+        <h3>申报汇总</h3>
+        <p>查看可调能力申报列表，支持提交草稿与删除。</p>
+      </div>
+    </div>
+
+    <el-form :model="queryParams" ref="queryRef" :inline="true" class="query-card">
+      <el-form-item label="户号" prop="meterId">
+        <el-select v-model="queryParams.meterId" filterable clearable placeholder="全部户号" style="width: 200px">
+          <el-option v-for="m in meterOptions" :key="m.meterId" :label="meterLabel(m)" :value="m.meterId" />
+        </el-select>
+      </el-form-item>
+      <el-form-item label="交易日" prop="tradeDate">
+        <el-date-picker v-model="queryParams.tradeDate" type="date" value-format="YYYY-MM-DD" placeholder="选择日期" />
+      </el-form-item>
+      <el-form-item label="状态" prop="status">
+        <el-select v-model="queryParams.status" clearable style="width: 140px">
+          <el-option label="草稿" value="DRAFT" />
+          <el-option label="已提交" value="SUBMITTED" />
+        </el-select>
+      </el-form-item>
+      <el-form-item>
+        <el-button type="primary" icon="Search" @click="handleQuery">搜索</el-button>
+        <el-button icon="Refresh" @click="resetQuery">重置</el-button>
+      </el-form-item>
+    </el-form>
+
+    <el-table v-loading="loading" :data="flexList" class="data-table">
+      <el-table-column label="申报ID" prop="declarationId" width="90" align="center" />
+      <el-table-column label="户号" prop="meterName" min-width="140" />
+      <el-table-column label="用户" prop="customerName" min-width="120" />
+      <el-table-column label="交易日" prop="tradeDate" width="120" align="center">
+        <template #default="scope">{{ formatDate(scope.row.tradeDate) }}</template>
+      </el-table-column>
+      <el-table-column label="最大上调" prop="maxUpMw" width="100" align="center" />
+      <el-table-column label="最大下调" prop="maxDownMw" width="100" align="center" />
+      <el-table-column label="状态" prop="status" width="110" align="center">
+        <template #default="scope">
+          <el-tag v-if="scope.row.status === 'DRAFT'" type="info">草稿</el-tag>
+          <el-tag v-else-if="scope.row.status === 'SUBMITTED'" type="success">已提交</el-tag>
+          <el-tag v-else>{{ scope.row.status }}</el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column label="操作" width="180" align="center" fixed="right">
+        <template #default="scope">
+          <el-button
+            v-if="scope.row.status === 'DRAFT'"
+            link
+            type="primary"
+            @click="handleSubmit(scope.row)"
+          >提交</el-button>
+          <el-button
+            v-if="scope.row.status === 'DRAFT'"
+            link
+            type="danger"
+            @click="handleDelete(scope.row)"
+          >删除</el-button>
+        </template>
+      </el-table-column>
+    </el-table>
+    <pagination
+      v-show="total > 0"
+      :total="total"
+      v-model:page="queryParams.pageNum"
+      v-model:limit="queryParams.pageSize"
+      @pagination="getList"
+    />
+  </div>
+</template>
+
+
+/** 申报汇总：列表查看、提交草稿、删除 */
+<script setup name="VppFlexSummary">
+import { listFlex, submitFlex, delFlex } from '@/api/vpp/flex'
+import { listMeter } from '@/api/vpp/meter'
+
+const { proxy } = getCurrentInstance()
+const meterOptions = ref([])
+const flexList = ref([])
+const loading = ref(true)
+const total = ref(0)
+const queryParams = reactive({
+  pageNum: 1,
+  pageSize: 10,
+  meterId: undefined,
+  tradeDate: undefined,
+  status: undefined
+})
+
+function meterLabel(m) {
+  return (m.meterName || m.meterNo) + (m.meterNo ? ' (' + m.meterNo + ')' : '')
+}
+
+function formatDate(v) {
+  if (!v) return '-'
+  return typeof v === 'string' ? v.substring(0, 10) : v
+}
+
+function loadMeters() {
+  listMeter({ pageNum: 1, pageSize: 200 }).then(res => { meterOptions.value = res.rows || [] })
+}
+
+function getList() {
+  loading.value = true
+  listFlex(queryParams).then(res => {
+    flexList.value = res.rows || []
+    total.value = res.total || 0
+  }).finally(() => { loading.value = false })
+}
+
+function handleQuery() {
+  queryParams.pageNum = 1
+  getList()
+}
+
+function resetQuery() {
+  queryParams.meterId = undefined
+  queryParams.tradeDate = undefined
+  queryParams.status = undefined
+  handleQuery()
+}
+
+function handleSubmit(row) {
+  proxy.$modal.confirm('确认提交该申报？').then(() => submitFlex(row.declarationId)).then(() => {
+    proxy.$modal.msgSuccess('提交成功')
+    getList()
+  }).catch(() => {})
+}
+
+function handleDelete(row) {
+  proxy.$modal.confirm('确认删除该申报？').then(() => delFlex(row.declarationId)).then(() => {
+    proxy.$modal.msgSuccess('删除成功')
+    getList()
+  }).catch(() => {})
+}
+
+loadMeters()
+getList()
+</script>

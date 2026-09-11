@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.system.mapper.VppMeterMapper">
+
+    <resultMap type="VppMeter" id="VppMeterResult">
+        <id     property="meterId"         column="meter_id"/>
+        <result property="customerId"      column="customer_id"/>
+        <result property="customerName"    column="customer_name"/>
+        <result property="meterNo"         column="meter_no"/>
+        <result property="meterName"       column="meter_name"/>
+        <result property="resourceType"    column="resource_type"/>
+        <result property="deviceSubtype"   column="device_subtype"/>
+        <result property="deviceModel"     column="device_model"/>
+        <result property="deviceCount"     column="device_count"/>
+        <result property="controlMode"     column="control_mode"/>
+        <result property="setpointDefault" column="setpoint_default"/>
+        <result property="setpointMin"     column="setpoint_min"/>
+        <result property="setpointMax"     column="setpoint_max"/>
+        <result property="capacityMwh"     column="capacity_mwh"/>
+        <result property="socMinPct"       column="soc_min_pct"/>
+        <result property="locationNote"    column="location_note"/>
+        <result property="deviceDetail"    column="device_detail"/>
+        <result property="ratedMw"         column="rated_mw"/>
+        <result property="aggregateMw"     column="aggregate_mw"/>
+        <result property="maxUpMw"         column="max_up_mw"/>
+        <result property="maxDownMw"       column="max_down_mw"/>
+        <result property="responseLevel"   column="response_level"/>
+        <result property="address"         column="address"/>
+        <result property="status"          column="status"/>
+        <result property="createBy"        column="create_by"/>
+        <result property="createTime"      column="create_time"/>
+        <result property="updateBy"        column="update_by"/>
+        <result property="updateTime"      column="update_time"/>
+    </resultMap>
+
+    <sql id="selectVo">
+        select m.meter_id, m.customer_id, c.customer_name, m.meter_no, m.meter_name, m.resource_type,
+               m.device_subtype, m.device_model, m.device_count, m.control_mode,
+               m.setpoint_default, m.setpoint_min, m.setpoint_max, m.capacity_mwh, m.soc_min_pct,
+               m.location_note, m.device_detail,
+               m.rated_mw, m.aggregate_mw, m.max_up_mw, m.max_down_mw, m.response_level, m.address,
+               m.status, m.create_by, m.create_time, m.update_by, m.update_time
+        from vpp_meter m
+        left join vpp_customer c on c.customer_id = m.customer_id
+    </sql>
+
+    <select id="selectVppMeterById" parameterType="Long" resultMap="VppMeterResult">
+        <include refid="selectVo"/> where m.meter_id = #{meterId}
+    </select>
+
+    <select id="selectVppMeterList" parameterType="VppMeter" resultMap="VppMeterResult">
+        <include refid="selectVo"/>
+        <where>
+            <if test="customerId != null">and m.customer_id = #{customerId}</if>
+            <if test="meterNo != null and meterNo != ''">and m.meter_no like concat('%', #{meterNo}, '%')</if>
+            <if test="meterName != null and meterName != ''">and m.meter_name like concat('%', #{meterName}, '%')</if>
+            <if test="resourceType != null and resourceType != ''">and m.resource_type = #{resourceType}</if>
+            <if test="deviceSubtype != null and deviceSubtype != ''">and m.device_subtype = #{deviceSubtype}</if>
+            <if test="status != null and status != ''">and m.status = #{status}</if>
+        </where>
+        order by m.meter_id desc
+    </select>
+
+    <select id="checkMeterNoUnique" parameterType="String" resultMap="VppMeterResult">
+        <include refid="selectVo"/> where m.meter_no = #{meterNo} limit 1
+    </select>
+
+    <select id="countByCustomerId" parameterType="Long" resultType="int">
+        select count(1) from vpp_meter where customer_id = #{customerId}
+    </select>
+
+    <insert id="insertVppMeter" parameterType="VppMeter" useGeneratedKeys="true" keyProperty="meterId">
+        insert into vpp_meter(
+            customer_id, meter_no, meter_name, resource_type,
+            device_subtype, device_model, device_count, control_mode,
+            setpoint_default, setpoint_min, setpoint_max, capacity_mwh, soc_min_pct,
+            location_note, device_detail,
+            rated_mw, aggregate_mw, max_up_mw, max_down_mw, response_level, address, status, create_by, create_time
+        ) values (
+            #{customerId}, #{meterNo}, #{meterName}, #{resourceType},
+            #{deviceSubtype}, #{deviceModel}, #{deviceCount}, #{controlMode},
+            #{setpointDefault}, #{setpointMin}, #{setpointMax}, #{capacityMwh}, #{socMinPct},
+            #{locationNote}, #{deviceDetail},
+            #{ratedMw}, #{aggregateMw}, #{maxUpMw}, #{maxDownMw}, #{responseLevel}, #{address}, #{status}, #{createBy}, sysdate()
+        )
+    </insert>
+
+    <update id="updateVppMeter" parameterType="VppMeter">
+        update vpp_meter
+        <set>
+            <if test="customerId != null">customer_id = #{customerId},</if>
+            <if test="meterNo != null and meterNo != ''">meter_no = #{meterNo},</if>
+            <if test="meterName != null and meterName != ''">meter_name = #{meterName},</if>
+            <if test="resourceType != null">resource_type = #{resourceType},</if>
+            <if test="deviceSubtype != null">device_subtype = #{deviceSubtype},</if>
+            <if test="deviceModel != null">device_model = #{deviceModel},</if>
+            <if test="deviceCount != null">device_count = #{deviceCount},</if>
+            <if test="controlMode != null">control_mode = #{controlMode},</if>
+            <if test="setpointDefault != null">setpoint_default = #{setpointDefault},</if>
+            <if test="setpointMin != null">setpoint_min = #{setpointMin},</if>
+            <if test="setpointMax != null">setpoint_max = #{setpointMax},</if>
+            <if test="capacityMwh != null">capacity_mwh = #{capacityMwh},</if>
+            <if test="socMinPct != null">soc_min_pct = #{socMinPct},</if>
+            <if test="locationNote != null">location_note = #{locationNote},</if>
+            <if test="deviceDetail != null">device_detail = #{deviceDetail},</if>
+            <if test="ratedMw != null">rated_mw = #{ratedMw},</if>
+            <if test="aggregateMw != null">aggregate_mw = #{aggregateMw},</if>
+            <if test="maxUpMw != null">max_up_mw = #{maxUpMw},</if>
+            <if test="maxDownMw != null">max_down_mw = #{maxDownMw},</if>
+            <if test="responseLevel != null">response_level = #{responseLevel},</if>
+            <if test="address != null">address = #{address},</if>
+            <if test="status != null">status = #{status},</if>
+            <if test="updateBy != null">update_by = #{updateBy},</if>
+            update_time = sysdate()
+        </set>
+        where meter_id = #{meterId}
+    </update>
+
+    <delete id="deleteVppMeterById" parameterType="Long">
+        delete from vpp_meter where meter_id = #{meterId}
+    </delete>
+
+    <delete id="deleteVppMeterByIds" parameterType="Long">
+        delete from vpp_meter where meter_id in
+        <foreach collection="array" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </delete>
+</mapper>

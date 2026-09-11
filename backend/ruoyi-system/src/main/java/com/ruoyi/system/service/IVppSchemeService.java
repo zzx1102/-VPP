@@ -1,0 +1,34 @@
+package com.ruoyi.system.service;
+
+import java.util.List;
+import com.ruoyi.system.domain.VppControlScheme;
+import com.ruoyi.system.domain.VppGovDemand;
+
+public interface IVppSchemeService
+{
+    List<VppControlScheme> selectSchemeList(VppControlScheme query);
+
+    VppControlScheme selectSchemeById(Long schemeId);
+
+    int insertScheme(VppControlScheme scheme);
+
+    int updateScheme(VppControlScheme scheme);
+
+    int deleteSchemeById(Long schemeId);
+
+    List<VppGovDemand> selectDemandList(VppGovDemand query);
+
+    VppGovDemand selectDemandById(Long demandId);
+
+    int insertDemand(VppGovDemand demand);
+
+    int updateDemand(VppGovDemand demand);
+
+    int deleteDemandById(Long demandId);
+
+    /** Allocate meters by scheme and create draft control plans */
+    int planDemand(Long demandId, String username);
+
+    /** Dispatch all DRAFT plans linked to this demand */
+    int dispatchDemand(Long demandId, String username);
+}

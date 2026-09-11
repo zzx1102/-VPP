@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.system.mapper.VppKbMapper">
+
+    <resultMap type="VppKbArticle" id="KbResult">
+        <id property="articleId" column="article_id"/>
+        <result property="title" column="title"/>
+        <result property="resourceType" column="resource_type"/>
+        <result property="scenario" column="scenario"/>
+        <result property="keywords" column="keywords"/>
+        <result property="summary" column="summary"/>
+        <result property="content" column="content"/>
+        <result property="actionCode" column="action_code"/>
+        <result property="paramHint" column="param_hint"/>
+        <result property="priority" column="priority"/>
+        <result property="status" column="status"/>
+        <result property="createBy" column="create_by"/>
+        <result property="createTime" column="create_time"/>
+        <result property="updateBy" column="update_by"/>
+        <result property="updateTime" column="update_time"/>
+        <result property="remark" column="remark"/>
+    </resultMap>
+
+    <select id="selectList" parameterType="VppKbArticle" resultMap="KbResult">
+        select * from vpp_kb_article
+        <where>
+            <if test="title != null and title != ''">and title like concat('%', #{title}, '%')</if>
+            <if test="resourceType != null and resourceType != ''">and resource_type = #{resourceType}</if>
+            <if test="scenario != null and scenario != ''">and scenario = #{scenario}</if>
+            <if test="status != null and status != ''">and status = #{status}</if>
+            <if test="keywords != null and keywords != ''">and keywords like concat('%', #{keywords}, '%')</if>
+        </where>
+        order by priority asc, article_id desc
+    </select>
+
+    <select id="selectById" resultMap="KbResult">
+        select * from vpp_kb_article where article_id = #{articleId}
+    </select>
+
+    <select id="selectForAdvice" resultMap="KbResult">
+        select * from vpp_kb_article
+        where status = '0'
+          and scenario = #{scenario}
+          and (resource_type = #{resourceType} or resource_type = 'ALL')
+        order by priority asc, article_id asc
+    </select>
+
+    <insert id="insert" parameterType="VppKbArticle" useGeneratedKeys="true" keyProperty="articleId">
+        insert into vpp_kb_article(title, resource_type, scenario, keywords, summary, content,
+            action_code, param_hint, priority, status, create_by, create_time, remark)
+        values(#{title}, #{resourceType}, #{scenario}, #{keywords}, #{summary}, #{content},
+            #{actionCode}, #{paramHint}, #{priority}, #{status}, #{createBy}, sysdate(), #{remark})
+    </insert>
+
+    <update id="update" parameterType="VppKbArticle">
+        update vpp_kb_article
+        <set>
+            <if test="title != null">title=#{title},</if>
+            <if test="resourceType != null">resource_type=#{resourceType},</if>
+            <if test="scenario != null">scenario=#{scenario},</if>
+            <if test="keywords != null">keywords=#{keywords},</if>
+            <if test="summary != null">summary=#{summary},</if>
+            <if test="content != null">content=#{content},</if>
+            <if test="actionCode != null">action_code=#{actionCode},</if>
+            <if test="paramHint != null">param_hint=#{paramHint},</if>
+            <if test="priority != null">priority=#{priority},</if>
+            <if test="status != null">status=#{status},</if>
+            <if test="updateBy != null">update_by=#{updateBy},</if>
+            <if test="remark != null">remark=#{remark},</if>
+            update_time=sysdate()
+        </set>
+        where article_id=#{articleId}
+    </update>
+
+    <delete id="deleteById">
+        delete from vpp_kb_article where article_id=#{articleId}
+    </delete>
+</mapper>

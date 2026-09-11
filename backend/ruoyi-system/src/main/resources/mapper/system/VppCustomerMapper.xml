@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.ruoyi.system.mapper.VppCustomerMapper">
+
+    <resultMap type="VppCustomer" id="VppCustomerResult">
+        <id     property="customerId"   column="customer_id"/>
+        <result property="customerCode" column="customer_code"/>
+        <result property="customerName" column="customer_name"/>
+        <result property="contactName"  column="contact_name"/>
+        <result property="contactPhone" column="contact_phone"/>
+        <result property="orgCode"      column="org_code"/>
+        <result property="status"       column="status"/>
+        <result property="remark"       column="remark"/>
+        <result property="createBy"     column="create_by"/>
+        <result property="createTime"   column="create_time"/>
+        <result property="updateBy"     column="update_by"/>
+        <result property="updateTime"   column="update_time"/>
+        <result property="meterCount"   column="meter_count"/>
+        <result property="aggregateMw"  column="aggregate_mw"/>
+    </resultMap>
+
+    <sql id="selectVo">
+        select c.customer_id, c.customer_code, c.customer_name, c.contact_name, c.contact_phone,
+               c.org_code, c.status, c.remark, c.create_by, c.create_time, c.update_by, c.update_time,
+               (select count(1) from vpp_meter m where m.customer_id = c.customer_id and m.status = '0') as meter_count,
+               (select ifnull(sum(m.aggregate_mw),0) from vpp_meter m where m.customer_id = c.customer_id and m.status = '0') as aggregate_mw
+        from vpp_customer c
+    </sql>
+
+    <select id="selectVppCustomerById" parameterType="Long" resultMap="VppCustomerResult">
+        <include refid="selectVo"/>
+        where c.customer_id = #{customerId}
+    </select>
+
+    <select id="selectVppCustomerList" parameterType="VppCustomer" resultMap="VppCustomerResult">
+        <include refid="selectVo"/>
+        <where>
+            <if test="customerCode != null and customerCode != ''">and c.customer_code like concat('%', #{customerCode}, '%')</if>
+            <if test="customerName != null and customerName != ''">and c.customer_name like concat('%', #{customerName}, '%')</if>
+            <if test="contactPhone != null and contactPhone != ''">and c.contact_phone like concat('%', #{contactPhone}, '%')</if>
+            <if test="status != null and status != ''">and c.status = #{status}</if>
+        </where>
+        order by c.customer_id desc
+    </select>
+
+    <select id="checkCustomerCodeUnique" parameterType="String" resultMap="VppCustomerResult">
+        <include refid="selectVo"/> where c.customer_code = #{customerCode} limit 1
+    </select>
+
+    <select id="checkContactPhoneUnique" parameterType="String" resultMap="VppCustomerResult">
+        <include refid="selectVo"/> where c.contact_phone = #{contactPhone} limit 1
+    </select>
+
+    <select id="selectDashboardStats" resultType="java.util.HashMap">
+        select
+          (select count(1) from vpp_customer where status='0') as customerCount,
+          (select count(1) from vpp_meter where status='0') as meterCount,
+          (select ifnull(sum(aggregate_mw),0) from vpp_meter where status='0') as aggregateMw,
+          (select ifnull(sum(max_down_mw),0) from vpp_meter where status='0') as maxDownMw,
+          (select count(1) from vpp_control_plan where trade_date = curdate()) as todayPlanCount,
+          (select ifnull(avg(success_rate),0) from vpp_control_plan where trade_date = curdate() and status in ('DISPATCHED','DONE')) as todaySuccessRate,
+          (select ifnull(sum(net_amount),0) from vpp_settlement_item where date_format(trade_date,'%Y%m') = date_format(curdate(),'%Y%m')) as monthNetAmount,
+          (select ifnull(sum(exec_mwh),0) from vpp_settlement_item) as totalExecMwh,
+          (select ifnull(sum(target_mwh),0) from vpp_settlement_item) as totalTargetMwh,
+          (select ifnull(sum(net_amount),0) from vpp_settlement_item) as totalNetAmount,
+          (select ifnull(sum(incentive_amount),0) from vpp_settlement_item) as totalIncentiveAmount
+    </select>
+
+    <select id="selectResourceTypeStats" resultType="java.util.HashMap">
+        select resource_type as name,
+               count(1) as value,
+               round(ifnull(sum(aggregate_mw),0), 3) as aggregateMw,
+               round(ifnull(sum(max_down_mw),0), 3) as maxDownMw,
+               round(ifnull(sum(max_up_mw),0), 3) as maxUpMw
+        from vpp_meter where status='0'
+        group by resource_type
+    </select>
+
+    <insert id="insertVppCustomer" parameterType="VppCustomer" useGeneratedKeys="true" keyProperty="customerId">
+        insert into vpp_customer(
+            customer_code, customer_name, contact_name, contact_phone, org_code, status, remark, create_by, create_time
+        ) values (
+            #{customerCode}, #{customerName}, #{contactName}, #{contactPhone}, #{orgCode}, #{status}, #{remark}, #{createBy}, sysdate()
+        )
+    </insert>
+
+    <update id="updateVppCustomer" parameterType="VppCustomer">
+        update vpp_customer
+        <set>
+            <if test="customerCode != null and customerCode != ''">customer_code = #{customerCode},</if>
+            <if test="customerName != null and customerName != ''">customer_name = #{customerName},</if>
+            <if test="contactName != null">contact_name = #{contactName},</if>
+            <if test="contactPhone != null">contact_phone = #{contactPhone},</if>
+            <if test="orgCode != null">org_code = #{orgCode},</if>
+            <if test="status != null">status = #{status},</if>
+            <if test="remark != null">remark = #{remark},</if>
+            <if test="updateBy != null">update_by = #{updateBy},</if>
+            update_time = sysdate()
+        </set>
+        where customer_id = #{customerId}
+    </update>
+
+    <delete id="deleteVppCustomerById" parameterType="Long">
+        delete from vpp_customer where customer_id = #{customerId}
+    </delete>
+
+    <delete id="deleteVppCustomerByIds" parameterType="Long">
+        delete from vpp_customer where customer_id in
+        <foreach collection="array" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </delete>
+</mapper>
