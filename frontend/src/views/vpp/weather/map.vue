@@ -219,7 +219,8 @@ function renderMap() {
       borderColor: 'rgba(76, 201, 255, 0.28)',
       padding: [10, 8],
       calculable: true,
-      handleStyle: { color: '#e8f6ff', borderColor: '#4cc9ff' }
+      handleStyle: { color: '#e8f6ff', borderColor: '#4cc9ff' },
+      seriesIndex: 0
     },
     geo: {
       map: 'shanxiWeather',
@@ -401,31 +402,75 @@ onBeforeUnmount(() => {
 }
 .weather-layout {
   display: grid;
-  grid-template-columns: 1.6fr 0.9fr;
+  grid-template-columns: 1.7fr 0.85fr;
   gap: 14px;
-  min-height: 440px;
+  min-height: 480px;
 }
 .weather-map {
+  position: relative;
   width: 100%;
-  height: 440px;
-  border-radius: 8px;
-  border: 1px solid rgba(58, 160, 216, 0.2);
+  height: 480px;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid rgba(76, 201, 255, 0.28);
   background:
-    radial-gradient(ellipse 60% 50% at 50% 45%, rgba(20, 70, 120, 0.35), transparent 70%),
-    rgba(6, 21, 37, 0.55);
+    radial-gradient(ellipse 55% 48% at 46% 48%, rgba(36, 110, 180, 0.32), transparent 68%),
+    radial-gradient(ellipse 80% 70% at 50% 55%, rgba(8, 40, 72, 0.5), transparent 75%),
+    linear-gradient(165deg, rgba(4, 18, 36, 0.95) 0%, rgba(8, 32, 58, 0.9) 45%, rgba(4, 16, 32, 0.98) 100%);
+  box-shadow:
+    inset 0 0 60px rgba(40, 160, 255, 0.08),
+    inset 0 1px 0 rgba(140, 210, 255, 0.12),
+    0 0 0 1px rgba(76, 201, 255, 0.06);
+}
+.weather-map > * {
+  position: relative;
+  z-index: 1;
+}
+.weather-map::before {
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  opacity: 0.18;
+  background-image:
+    linear-gradient(rgba(90, 180, 255, 0.09) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(90, 180, 255, 0.09) 1px, transparent 1px);
+  background-size: 36px 36px;
+  mask-image: radial-gradient(ellipse 70% 65% at 46% 50%, #000 20%, transparent 75%);
+}
+.weather-map::after {
+  content: '';
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background:
+    radial-gradient(ellipse 40% 30% at 18% 12%, rgba(76, 201, 255, 0.1), transparent 60%),
+    radial-gradient(ellipse 35% 28% at 88% 82%, rgba(60, 184, 137, 0.08), transparent 55%);
 }
 .weather-side {
-  padding: 12px 14px;
-  border-radius: 8px;
-  border: 1px solid rgba(58, 160, 216, 0.18);
-  background: rgba(6, 21, 37, 0.45);
+  padding: 14px 16px;
+  border-radius: 10px;
+  border: 1px solid rgba(76, 201, 255, 0.22);
+  background:
+    linear-gradient(180deg, rgba(12, 36, 62, 0.72) 0%, rgba(6, 21, 37, 0.78) 100%);
+  box-shadow: inset 0 1px 0 rgba(140, 210, 255, 0.08);
 }
-.ws-title { font-size: 16px; font-weight: 650; color: #e8f6ff; margin-bottom: 12px; }
+.ws-title {
+  font-size: 16px;
+  font-weight: 650;
+  color: #e8f6ff;
+  margin-bottom: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(76, 201, 255, 0.16);
+  letter-spacing: 0.02em;
+}
 .ws-row {
   display: flex;
   justify-content: space-between;
   padding: 8px 0;
-  border-bottom: 1px solid rgba(58, 160, 216, 0.12);
+  border-bottom: 1px solid rgba(58, 160, 216, 0.1);
   font-size: 13px;
   color: #8fb7e6;
 }
@@ -433,8 +478,12 @@ onBeforeUnmount(() => {
 .ws-reason {
   margin-top: 12px;
   font-size: 12px;
-  line-height: 1.5;
+  line-height: 1.55;
   color: #c8dced;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: rgba(8, 28, 48, 0.45);
+  border: 1px solid rgba(58, 160, 216, 0.12);
 }
 .level-tag {
   display: inline-block;
@@ -452,7 +501,7 @@ onBeforeUnmount(() => {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
   margin-top: 14px;
-  max-height: 200px;
+  max-height: 220px;
   overflow: auto;
 }
 .city-chip {
@@ -465,14 +514,21 @@ onBeforeUnmount(() => {
   color: #c8dced;
   background: rgba(10, 31, 51, 0.55);
   border: 1px solid rgba(58, 160, 216, 0.16);
+  transition: border-color 0.2s, background 0.2s, box-shadow 0.2s;
 }
 .city-chip em { font-style: normal; color: #3cb889; font-weight: 600; }
 .city-chip:hover, .city-chip.active {
-  border-color: rgba(58, 160, 216, 0.45);
-  background: rgba(58, 160, 216, 0.14);
+  border-color: rgba(76, 201, 255, 0.5);
+  background: rgba(58, 160, 216, 0.16);
+  box-shadow: 0 0 12px rgba(58, 160, 216, 0.12);
+}
+.city-chip.active {
+  border-color: rgba(255, 210, 120, 0.55);
+  background: rgba(212, 168, 75, 0.14);
 }
 @media (max-width: 1100px) {
   .weather-layout { grid-template-columns: 1fr; }
   .kpi-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .weather-map { height: 420px; }
 }
 </style>
