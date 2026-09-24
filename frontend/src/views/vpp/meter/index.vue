@@ -221,10 +221,10 @@ import { customerOptions as fetchCustomers } from '@/api/vpp/customer'
 import ExcelImportDialog from '@/components/ExcelImportDialog'
 const { proxy } = getCurrentInstance()
 const resourceOptions = [
-  { label: '负荷', value: 'LOAD' },
-  { label: '分布式光伏', value: 'PV' },
-  { label: '储能', value: 'STORAGE' },
-  { label: '充电桩', value: 'CHARGE' }
+  { label: '负荷资源', value: 'LOAD' },
+  { label: '电源资源', value: 'PV' },
+  { label: '储能资源', value: 'STORAGE' },
+  { label: '复合聚合', value: 'CHARGE' }
 ]
 const allSubtypes = [
   { value: 'AC_CENTRAL', label: '中央空调', types: ['LOAD'] },
@@ -232,8 +232,8 @@ const allSubtypes = [
   { value: 'LIGHTING', label: '照明负荷', types: ['LOAD'] },
   { value: 'OTHER_LOAD', label: '其他负荷', types: ['LOAD'] },
   { value: 'ESS', label: '电化学储能', types: ['STORAGE'] },
-  { value: 'EV_PILE', label: '充电桩', types: ['CHARGE'] },
-  { value: 'EV_STATION', label: '充电站', types: ['CHARGE'] },
+  { value: 'EV_PILE', label: '充电桩', types: ['LOAD'] },
+  { value: 'EV_STATION', label: '充电站', types: ['LOAD'] },
   { value: 'PV_ROOF', label: '屋顶光伏', types: ['PV'] },
   { value: 'PV_GROUND', label: '地面光伏', types: ['PV'] },
   { value: 'OTHER', label: '其他', types: ['LOAD', 'PV', 'STORAGE', 'CHARGE'] }

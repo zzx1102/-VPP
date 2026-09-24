@@ -28,46 +28,6 @@
         </div>
       </header>
 
-      <div class="top-count-card">
-        <div class="count-card">
-          <div class="count-card-left">
-            <div class="count-card-icon icon-a"></div>
-            <div class="count-card-title">
-              <div class="title-zh">累计调控电量</div>
-              <div class="title-en">TOTAL DISPATCH ENERGY</div>
-            </div>
-          </div>
-          <div class="count-card-right">
-            <div class="value">
-              <span v-for="(ch, i) in flopA" :key="'a'+i">{{ ch }}</span>
-            </div>
-            <div class="unit">kWh</div>
-          </div>
-        </div>
-        <div class="count-card">
-          <div class="count-card-left">
-            <div class="count-card-icon icon-b"></div>
-            <div class="count-card-title">
-              <div class="title-zh">累计净收益</div>
-              <div class="title-en">TOTAL NET REVENUE</div>
-            </div>
-          </div>
-          <div class="count-card-right">
-            <div class="value amber">
-              <span v-for="(ch, i) in flopB" :key="'b'+i">{{ ch }}</span>
-            </div>
-            <div class="unit">元</div>
-          </div>
-        </div>
-      </div>
-
-      <div class="kpi-strip">
-        <div class="kpi-cell" v-for="k in kpiStrip" :key="k.label">
-          <span>{{ k.label }}</span>
-          <strong>{{ k.value }}<small>{{ k.unit }}</small></strong>
-        </div>
-      </div>
-
       <main class="body">
         <section class="col left left-wrap">
           <div class="left-wrap-3d">
@@ -133,6 +93,46 @@
         </section>
 
         <section class="col center">
+          <div class="top-count-card">
+            <div class="count-card">
+              <div class="count-card-left">
+                <div class="count-card-icon icon-a"></div>
+                <div class="count-card-title">
+                  <div class="title-zh">累计调控电量</div>
+                  <div class="title-en">TOTAL DISPATCH ENERGY</div>
+                </div>
+              </div>
+              <div class="count-card-right">
+                <div class="value">
+                  <span v-for="(ch, i) in flopA" :key="'a'+i">{{ ch }}</span>
+                </div>
+                <div class="unit">kWh</div>
+              </div>
+            </div>
+            <div class="count-card">
+              <div class="count-card-left">
+                <div class="count-card-icon icon-b"></div>
+                <div class="count-card-title">
+                  <div class="title-zh">累计净收益</div>
+                  <div class="title-en">TOTAL NET REVENUE</div>
+                </div>
+              </div>
+              <div class="count-card-right">
+                <div class="value amber">
+                  <span v-for="(ch, i) in flopB" :key="'b'+i">{{ ch }}</span>
+                </div>
+                <div class="unit">元</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="kpi-strip">
+            <div class="kpi-cell" v-for="k in kpiStrip" :key="k.label">
+              <span>{{ k.label }}</span>
+              <strong>{{ k.value }}<small>{{ k.unit }}</small></strong>
+            </div>
+          </div>
+
           <div class="map-panel">
             <div class="p-hd center-hd">
               <span class="p-title">山西聚合资源分布</span>
@@ -599,14 +599,13 @@ function goBackend(path) {
 function updateStage() {
   const w = window.innerWidth
   const h = window.innerHeight
-  // 按宽度等比缩放，高度铺满窗口：16:9 屏幕与原设计稿一致，其他比例不留黑边
-  const s = w / DESIGN_W
+  const s = Math.min(w / DESIGN_W, h / DESIGN_H)
   stageStyle.value = {
     width: DESIGN_W + 'px',
-    height: h / s + 'px',
+    height: DESIGN_H + 'px',
     transform: `scale(${s})`,
-    left: 0,
-    top: 0
+    left: `${(w - DESIGN_W * s) / 2}px`,
+    top: `${(h - DESIGN_H * s) / 2}px`
   }
   nextTick(() => onResize())
 }
@@ -1185,9 +1184,10 @@ onBeforeUnmount(() => {
 .side-zs {
   pointer-events: none;
   position: absolute;
-  top: 0;
+  top: 50%;
+  margin-top: -540px;
   width: 100px;
-  height: 100%;
+  height: 1080px;
   z-index: 4;
   background-repeat: no-repeat;
   background-size: contain;
@@ -1238,7 +1238,7 @@ onBeforeUnmount(() => {
 }
 .m-header-subtext {
   opacity: 0.64;
-  font-size: 12px;
+  font-size: 16px;
   letter-spacing: 3px;
   font-family: "D-DIN", sans-serif;
   color: rgba(196, 243, 254, 1);
@@ -1262,7 +1262,7 @@ onBeforeUnmount(() => {
   box-shadow: 0 0 0 3px rgba(60,184,137,.25);
 }
 .nav-item {
-  font-size: 13px;
+  font-size: 16px;
   color: rgba(196, 243, 254, 0.72);
   cursor: pointer;
   padding: 4px 2px;
@@ -1277,7 +1277,7 @@ onBeforeUnmount(() => {
 }
 .clock {
   font-family: "D-DIN", sans-serif;
-  font-size: 13px;
+  font-size: 16px;
   color: #c4f3fe;
   letter-spacing: 1px;
 }
@@ -1287,7 +1287,7 @@ onBeforeUnmount(() => {
   color: #e8f6ff;
   padding: 4px 12px;
   cursor: pointer;
-  font-size: 12px;
+  font-size: 15px;
   border-radius: 6px;
   backdrop-filter: blur(6px);
 }
@@ -1306,8 +1306,8 @@ onBeforeUnmount(() => {
   gap: 56px;
   padding: 14px 28px 10px;
   flex-shrink: 0;
-  max-width: 920px;
-  margin: 0 auto;
+  width: 100%;
+  box-sizing: border-box;
   border-radius: 16px;
   background:
     radial-gradient(ellipse 80% 120% at 50% 0%, rgba(48, 220, 255, 0.1), transparent 70%),
@@ -1338,13 +1338,13 @@ onBeforeUnmount(() => {
 .count-card-icon.icon-b { background-image: url("@/assets/threemaps/images/icon2.png"); }
 .count-card-title .title-zh {
   font-weight: 700;
-  font-size: 16px;
+  font-size: 20px;
   color: #fff;
   white-space: nowrap;
 }
 .count-card-title .title-en {
   font-family: "D-DIN", sans-serif;
-  font-size: 11px;
+  font-size: 14px;
   color: #fff;
   opacity: 0.45;
   padding-top: 4px;
@@ -1357,7 +1357,7 @@ onBeforeUnmount(() => {
 }
 .count-card-right .value {
   font-family: var(--digit-font);
-  font-size: 32px;
+  font-size: 40px;
   color: #fff;
   letter-spacing: 3px;
   margin-right: 8px;
@@ -1369,7 +1369,7 @@ onBeforeUnmount(() => {
   text-shadow: 0 0 22px rgba(255, 200, 100, 0.55);
 }
 .count-card-right .unit {
-  font-size: 12px;
+  font-size: 15px;
   color: #fff;
   opacity: 0.45;
   padding-bottom: 5px;
@@ -1381,9 +1381,10 @@ onBeforeUnmount(() => {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 10px;
-  max-width: 920px;
-  margin: 10px auto 8px;
+  width: 100%;
+  margin: 8px 0;
   flex-shrink: 0;
+  box-sizing: border-box;
 }
 .kpi-cell {
   text-align: center;
@@ -1466,6 +1467,7 @@ onBeforeUnmount(() => {
   overflow: hidden;
 }
 .panel.grow { flex: 1; }
+.col.center .map-panel { flex: 1; }
 .panel::before,
 .panel::after,
 .map-panel::before,
