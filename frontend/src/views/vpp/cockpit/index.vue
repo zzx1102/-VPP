@@ -599,14 +599,13 @@ function goBackend(path) {
 function updateStage() {
   const w = window.innerWidth
   const h = window.innerHeight
-  // 按宽度等比缩放，高度铺满窗口：16:9 屏幕与原设计稿一致，其他比例不留黑边
-  const s = w / DESIGN_W
+  const s = Math.min(w / DESIGN_W, h / DESIGN_H)
   stageStyle.value = {
     width: DESIGN_W + 'px',
-    height: h / s + 'px',
+    height: DESIGN_H + 'px',
     transform: `scale(${s})`,
-    left: 0,
-    top: 0
+    left: `${(w - DESIGN_W * s) / 2}px`,
+    top: `${(h - DESIGN_H * s) / 2}px`
   }
   nextTick(() => onResize())
 }
@@ -1185,9 +1184,10 @@ onBeforeUnmount(() => {
 .side-zs {
   pointer-events: none;
   position: absolute;
-  top: 0;
+  top: 50%;
+  margin-top: -540px;
   width: 100px;
-  height: 100%;
+  height: 1080px;
   z-index: 4;
   background-repeat: no-repeat;
   background-size: contain;
