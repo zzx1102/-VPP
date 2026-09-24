@@ -30,7 +30,7 @@ import com.ruoyi.system.service.support.VppDeepSeekClient;
 import com.ruoyi.system.service.support.VppTermGlossary;
 
 /**
- * VPP-调控知识库 + 服务助手问答 + 规则建议。
+ * VPP-调控与电价知识库 + 服务助手问答 + 规则建议。
  * AI 定位为运维式服务助手（名词解释/菜单指引/知识检索），而非简单开关控制。
  */
 @Service
@@ -194,6 +194,22 @@ public class VppKbServiceImpl implements IVppKbService
         List<Map<String, String>> terms = VppTermGlossary.matchTerms(q, 5);
         List<Map<String, Object>> kbHits = searchKb(q, 4);
 
+        // 「虚拟电厂」仅作背景主语时去掉，避免盖住真正问题（风险/区别/操作等）
+        boolean defineVpp = q.contains("什么是虚拟电厂") || q.contains("虚拟电厂是什么")
+            || ((q.contains("什么是") || q.contains("是什么")) && q.length() <= 16 && q.contains("虚拟电厂"));
+        if (!defineVpp)
+        {
+            List<Map<String, String>> focused = new ArrayList<>();
+            for (Map<String, String> t : terms)
+            {
+                if (!"虚拟电厂".equals(t.get("name")))
+                {
+                    focused.add(t);
+                }
+            }
+            terms = focused;
+        }
+
         StringBuilder reply = new StringBuilder();
         List<Map<String, Object>> sources = new ArrayList<>();
 
@@ -247,7 +263,7 @@ public class VppKbServiceImpl implements IVppKbService
         if (reply.length() == 0)
         {
             reply.append("暂未精确匹配到词条。你可以问：什么是削峰/虚拟电厂、怎么新建调控需求、如何模拟下发、规则建议和 AI 有什么区别。");
-            reply.append("\n也可到【调控知识库】补充经验条目后，我再按关键词检索回答。");
+            reply.append("\n也可到【调控与电价知识库】补充经验条目后，我再按关键词检索回答。");
             reply.append("\n若要我根据电网需求/商场情况起草调控方案，请切换到「生成调控方案」模式描述场景。");
         }
 
@@ -403,36 +419,86 @@ public class VppKbServiceImpl implements IVppKbService
         if (all == null || all.isEmpty()) return hit;
 
         String q = question.toLowerCase();
-        String[] tokens = q.split("[\\s,，、?？！!；;]+");
+        boolean priceTopic = isPriceTopic(q);
+        boolean capacityTopic = q.contains("可调") || q.contains("容量") || q.contains("潜力")
+            || q.contains("缩水") || q.contains("申报") || q.contains("聚合");
+
         for (VppKbArticle a : all)
         {
-            int score = 0;
-            String title = StringUtils.nvl(a.getTitle(), "");
-            String kw = StringUtils.nvl(a.getKeywords(), "");
-            String summary = StringUtils.nvl(a.getSummary(), "");
-            String content = StringUtils.nvl(a.getContent(), "");
-            String blob = (title + " " + kw + " " + summary).toLowerCase();
-            if (q.contains(title.toLowerCase()) || title.toLowerCase().contains(q)) score += 10;
-            for (String token : tokens)
+            String type = StringUtils.nvl(a.getResourceType(), "ALL");
+            // 非电价问题不召回电价误差复盘，避免污染运维问答
+            if ("PRICE".equals(type) && !priceTopic)
             {
-                if (token.length() < 2) continue;
-                if (blob.contains(token)) score += 4;
-                if (content.contains(token)) score += 2;
+                continue;
             }
-            if (score > 0)
+            // 电价问题优先电价条；纯调控容量问题跳过无关光伏限发弱匹配可靠分数阈值过滤
+
+            int score = scoreKbArticle(q, a);
+            if ("PRICE".equals(type) && priceTopic)
             {
-                Map<String, Object> m = new LinkedHashMap<>();
-                m.put("type", "kb");
-                m.put("title", a.getTitle());
-                m.put("summary", a.getSummary());
-                m.put("articleId", a.getArticleId());
-                m.put("score", score);
-                hit.add(m);
+                score += 6;
             }
+            if (capacityTopic && ("LOAD".equals(type) || "STORAGE".equals(type)
+                || "CHARGE".equals(type) || "ALL".equals(type)))
+            {
+                score += 2;
+            }
+            if (score < 8)
+            {
+                continue;
+            }
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("type", "kb");
+            m.put("title", a.getTitle());
+            m.put("summary", a.getSummary());
+            m.put("articleId", a.getArticleId());
+            m.put("resourceType", type);
+            m.put("score", score);
+            hit.add(m);
         }
         hit.sort((a, b) -> Integer.compare((Integer) b.get("score"), (Integer) a.get("score")));
         if (hit.size() > limit) return new ArrayList<>(hit.subList(0, limit));
         return hit;
+    }
+
+    private static boolean isPriceTopic(String q)
+    {
+        return q.contains("电价") || q.contains("误差") || q.contains("预测对比")
+            || q.contains("复盘") || q.contains("现货") || q.contains("mae")
+            || q.contains("mape") || q.contains("峰时");
+    }
+
+    /** 知识库打分：标题/关键词整词命中为主，避免整句碎片误伤。 */
+    private static int scoreKbArticle(String q, VppKbArticle a)
+    {
+        int score = 0;
+        String title = StringUtils.nvl(a.getTitle(), "");
+        String kw = StringUtils.nvl(a.getKeywords(), "");
+        String summary = StringUtils.nvl(a.getSummary(), "");
+        String titleLow = title.toLowerCase();
+        if (!title.isEmpty() && q.contains(titleLow))
+        {
+            score += 16;
+        }
+        for (String part : kw.split("[,，、\\s]+"))
+        {
+            if (part == null) continue;
+            String p = part.trim().toLowerCase();
+            if (p.length() < 2) continue;
+            if (q.contains(p))
+            {
+                score += p.length() <= 2 ? 3 : 6;
+            }
+        }
+        // 摘要短词命中（仅作补充）
+        for (String key : new String[] {"削峰", "填谷", "空调", "储能", "充电", "光伏", "可调", "容量", "申报", "误差", "电价", "预测"})
+        {
+            if (q.contains(key) && (summary.contains(key) || title.contains(key)))
+            {
+                score += 3;
+            }
+        }
+        return score;
     }
 
     private List<VppKbAdviceItem> buildAdviceForMeter(VppGovDemand demand, VppMeter meter, BigDecimal targetMw)

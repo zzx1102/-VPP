@@ -34,24 +34,56 @@ public class VppDeepSeekClient
 
     public String chat(String systemPrompt, String userPrompt)
     {
+        List<Map<String, String>> turns = new ArrayList<>();
+        Map<String, String> user = new LinkedHashMap<>();
+        user.put("role", "user");
+        user.put("content", userPrompt);
+        turns.add(user);
+        return chatMessages(systemPrompt, turns);
+    }
+
+    /**
+     * Multi-turn chat. turns = [{role:user|assistant, content:...}, ...]
+     * System prompt is always prepended.
+     */
+    public String chatMessages(String systemPrompt, List<Map<String, String>> turns)
+    {
         if (!props.isReady())
         {
             throw new ServiceException("DeepSeek 未配置：请在 application-local.yml 中填写 vpp.deepseek.api-key");
+        }
+        if (turns == null || turns.isEmpty())
+        {
+            throw new ServiceException("对话内容为空");
         }
         try
         {
             JSONObject body = new JSONObject();
             body.put("model", props.getModel());
-            body.put("temperature", 0.3);
+            body.put("temperature", 0.4);
             JSONArray messages = new JSONArray();
             JSONObject sys = new JSONObject();
             sys.put("role", "system");
-            sys.put("content", systemPrompt);
+            sys.put("content", systemPrompt != null ? systemPrompt : "");
             messages.add(sys);
-            JSONObject user = new JSONObject();
-            user.put("role", "user");
-            user.put("content", userPrompt);
-            messages.add(user);
+            int from = Math.max(0, turns.size() - 20);
+            for (int i = from; i < turns.size(); i++)
+            {
+                Map<String, String> t = turns.get(i);
+                if (t == null) continue;
+                String role = t.get("role");
+                String content = t.get("content");
+                if (StringUtils.isEmpty(role) || StringUtils.isEmpty(content)) continue;
+                if (!"user".equals(role) && !"assistant".equals(role)) continue;
+                JSONObject m = new JSONObject();
+                m.put("role", role);
+                m.put("content", content);
+                messages.add(m);
+            }
+            if (messages.size() < 2)
+            {
+                throw new ServiceException("有效对话轮次不足");
+            }
             body.put("messages", messages);
 
             HttpClient client = HttpClient.newBuilder()

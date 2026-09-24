@@ -1,24 +1,12 @@
 <template>
-<!-- VPP-MODULE: forecast vs Energy-Charts official 24h -->
+<!-- VPP-MODULE: forecast vs Shanxi 96-point simulated spot -->
   <div class="app-container vpp-page weather-page">
     <div class="page-hero">
       <div>
         <h3>预测对比</h3>
-        <p>模型 24 小时估测电价 vs Energy-Charts 日前现货（参考市场，非山西出清价；欧元按配置汇率折算 CNY）</p>
-      </div>
-      <div class="hero-actions">
-        <el-button @click="$router.push('/weather/price')">预测与电价</el-button>
-        <el-button @click="$router.push('/weather/map')">气象地图</el-button>
+        <p>气象规则模型 96 点估测电价 vs 山西公开日统计生成的模拟现货曲线（均价/最高/最低精确对齐）</p>
       </div>
     </div>
-
-    <el-alert
-      :title="disclaimer || '参考市场：德国–卢森堡日前现货（Energy-Charts，CC BY 4.0），非山西出清价。价格源为 EUR，按配置汇率折算 CNY。'"
-      type="warning"
-      show-icon
-      :closable="false"
-      style="margin-bottom: 12px"
-    />
 
     <el-form :inline="true" class="query-card">
       <el-form-item label="交易日">
@@ -30,9 +18,15 @@
           @change="loadDay"
         />
       </el-form-item>
+      <el-form-item label="城市">
+        <el-select v-model="city" style="width: 120px" @change="onCityChange">
+          <el-option v-for="c in cityNames" :key="c" :label="c" :value="c" />
+        </el-select>
+      </el-form-item>
       <el-form-item>
         <el-button type="primary" :loading="loading" @click="loadDay">查询</el-button>
         <el-button type="success" :loading="refreshing" @click="doRefresh">拉取并对比</el-button>
+        <el-button type="warning" :loading="reviewing" @click="doReview">AI 复盘</el-button>
       </el-form-item>
     </el-form>
 
@@ -42,29 +36,88 @@
       <div class="kpi"><div class="k">MAPE</div><div class="v">{{ fmt(compare.mape, 2) }} <small>%</small></div></div>
       <div class="kpi"><div class="k">RMSE</div><div class="v">{{ fmt(compare.rmse, 2) }}</div></div>
       <div class="kpi"><div class="k">峰时误差</div><div class="v">{{ fmt(compare.peakHourErr, 2) }}</div></div>
-      <div class="kpi"><div class="k">有效样本</div><div class="v">{{ compare.sampleHours ?? '-' }} <small>/ 24</small></div></div>
+      <div class="kpi"><div class="k">有效样本</div><div class="v">{{ compare.sampleHours ?? '-' }} <small>/ 96</small></div></div>
+    </div>
+
+    <div class="kpi-row stat-row" v-loading="loading">
+      <div class="kpi"><div class="k">日均价</div><div class="v">{{ fmt(dayStat.avgPrice, 2) }}</div></div>
+      <div class="kpi"><div class="k">最高电价</div><div class="v">{{ fmt(dayStat.maxPrice, 2) }}</div></div>
+      <div class="kpi"><div class="k">最低电价</div><div class="v">{{ fmt(dayStat.minPrice, 2) }}</div></div>
+      <div class="kpi"><div class="k">季节</div><div class="v src">{{ dayStat.season || '-' }}</div></div>
+      <div class="kpi"><div class="k">新能源出力</div><div class="v">{{ renewText }}</div></div>
+      <div class="kpi"><div class="k">口径</div><div class="v src">{{ zone }}</div></div>
     </div>
 
     <el-card shadow="never" class="panel" v-loading="loading">
       <template #header>
         <div class="panel-head">
-          <span>{{ tradeDate }} · 24 小时曲线 vs 参考价（CNY/MWh）</span>
-          <span class="panel-sub">zone {{ zone }} · FX {{ fxEurCny }} · {{ city }}</span>
+          <span>{{ tradeDate }} · 96 点曲线（15 分钟）vs 山西模拟实际（CNY/MWh）</span>
+          <span class="panel-sub">{{ city }} · {{ marketLabel }}</span>
         </div>
       </template>
       <div ref="chartRef" class="chart-box"></div>
-      <div v-if="!hasCurve" class="empty-hint">暂无曲线。请选择交易日后点击「拉取并对比」；实际价依赖 Energy-Charts 外网可达。</div>
+      <div v-if="!hasCurve" class="empty-hint">暂无曲线。请选择交易日后点击「拉取并对比」。</div>
+    </el-card>
+
+    <el-card shadow="never" class="panel" style="margin-top: 12px">
+      <template #header>
+        <div class="panel-head">
+          <span>误差判断与 DeepSeek 讨论</span>
+          <div class="panel-actions">
+            <el-button
+              link
+              type="success"
+              :loading="chatting"
+              :disabled="!aiReview || chatting"
+              @click="confirmSaveKb"
+            >分析没问题，入库</el-button>
+            <el-button link type="primary" @click="clearChat" :disabled="!chatMessages.length">清空对话</el-button>
+          </div>
+        </div>
+      </template>
+      <div v-if="aiReview" class="ai-review review-seed">
+        <div class="review-label">当日误差判断</div>
+        {{ aiReview }}
+      </div>
+      <div v-else class="empty-hint" style="padding-bottom: 12px">点击「拉取并对比」或「AI 复盘」生成误差判断后，可在下方讨论原因对错。</div>
+
+      <div ref="chatListRef" class="chat-list">
+        <div
+          v-for="(m, i) in chatMessages"
+          :key="i"
+          class="chat-bubble"
+          :class="m.role"
+        >
+          <div class="chat-role">{{ m.role === 'user' ? '我' : 'DeepSeek' }}</div>
+          <div class="chat-content">{{ m.content }}</div>
+        </div>
+      </div>
+
+      <div class="chat-input-row">
+        <el-input
+          v-model="chatInput"
+          type="textarea"
+          :rows="2"
+          maxlength="800"
+          show-word-limit
+          placeholder="例如：分析没问题 / 晚高峰误差大是因为新能源被低估，对不对？"
+          @keydown.enter.ctrl="sendChat"
+        />
+        <el-button type="primary" :loading="chatting" :disabled="!chatInput.trim()" @click="sendChat">
+          发送
+        </el-button>
+      </div>
+      <div class="chat-tip">Ctrl + Enter 发送 · 说「分析没问题」即可把当日误差判断写入调控与电价知识库</div>
     </el-card>
 
     <el-card shadow="never" class="panel" style="margin-top: 12px" v-loading="loading">
       <template #header>
-        <div class="panel-head"><span>分时明细</span></div>
+        <div class="panel-head"><span>分时明细（96 点）</span></div>
       </template>
-      <el-table :data="tableRows" max-height="360" class="data-table">
-        <el-table-column label="时点" prop="hour" width="70" align="center" />
+      <el-table :data="tableRows" max-height="420" class="data-table">
+        <el-table-column label="时点" prop="hour" width="80" align="center" />
         <el-table-column label="预测(CNY)" prop="forecast" align="center" />
         <el-table-column label="实际(CNY)" prop="actual" align="center" />
-        <el-table-column label="实际(EUR)" prop="actualEur" align="center" />
         <el-table-column label="误差" prop="err" align="center" />
         <el-table-column label="电价指数" prop="index" align="center" />
       </el-table>
@@ -74,9 +127,11 @@
 
 <script setup name="WeatherPriceCompare">
 import * as echarts from 'echarts'
-import { getPriceCurve, refreshPriceDay } from '@/api/vpp/priceCompare'
+import { getPriceCurve, refreshPriceDay, reviewPriceDay, chatPriceReview } from '@/api/vpp/priceCompare'
+import { SHANXI_CITY_NAMES } from '@/api/vpp/weather'
 
-const CITY = '太原'
+const cityNames = SHANXI_CITY_NAMES
+const SLOTS = 96
 
 function todayStr() {
   const d = new Date()
@@ -84,18 +139,36 @@ function todayStr() {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
 }
 
+function slotLabel(slot) {
+  const h = Math.floor(slot / 4)
+  const m = (slot % 4) * 15
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`
+}
+
 const tradeDate = ref(todayStr())
-const city = ref(CITY)
+const city = ref('太原')
 const loading = ref(false)
 const refreshing = ref(false)
+const reviewing = ref(false)
 const forecast = ref([])
 const actual = ref([])
 const compare = ref({})
-const zone = ref('DE-LU')
-const fxEurCny = ref(7.8)
+const dayStat = ref({})
+const zone = ref('SX-SPOT')
+const marketLabel = ref('山西现货 96 点')
 const disclaimer = ref('')
+const aiReview = ref('')
+const chatMessages = ref([])
+const chatInput = ref('')
+const chatting = ref(false)
+const chatListRef = ref(null)
 const chartRef = ref(null)
 let chart
+let chatKey = ''
+
+function chatSessionKey() {
+  return `${tradeDate.value}|${city.value}`
+}
 
 const statusText = computed(() => {
   const s = compare.value?.statusCode || compare.value?.status
@@ -105,13 +178,19 @@ const statusText = computed(() => {
   return s || '-'
 })
 
+const renewText = computed(() => {
+  const r = dayStat.value?.renewableShare
+  if (r == null || Number.isNaN(Number(r))) return '-'
+  return `${(Number(r) * 100).toFixed(0)}%`
+})
+
 const hasCurve = computed(() => forecast.value.length > 0 || actual.value.length > 0)
 
 const tableRows = computed(() => {
-  const fMap = Object.fromEntries(forecast.value.map(r => [r.hour, r]))
-  const aMap = Object.fromEntries(actual.value.map(r => [r.hour, r]))
+  const fMap = Object.fromEntries(forecast.value.map(r => [Number(r.hour ?? r.slot), r]))
+  const aMap = Object.fromEntries(actual.value.map(r => [Number(r.hour ?? r.slot), r]))
   const rows = []
-  for (let h = 0; h < 24; h++) {
+  for (let h = 0; h < SLOTS; h++) {
     const f = fMap[h]
     const a = aMap[h]
     const fv = f?.priceCny
@@ -119,10 +198,9 @@ const tableRows = computed(() => {
     let err = '-'
     if (fv != null && av != null) err = (Number(fv) - Number(av)).toFixed(2)
     rows.push({
-      hour: String(h).padStart(2, '0') + ':00',
+      hour: slotLabel(h),
       forecast: fv != null ? Number(fv).toFixed(2) : '-',
       actual: av != null ? Number(av).toFixed(2) : '-',
-      actualEur: a?.priceSrc != null ? Number(a.priceSrc).toFixed(2) : '-',
       err,
       index: f?.priceIndex != null ? Number(f.priceIndex).toFixed(1) : '-'
     })
@@ -141,20 +219,28 @@ function ensureChart() {
 
 function renderChart() {
   if (!chart) return
-  const labels = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0') + ':00')
-  const fMap = Object.fromEntries(forecast.value.map(r => [r.hour, Number(r.priceCny)]))
-  const aMap = Object.fromEntries(actual.value.map(r => [r.hour, Number(r.priceCny)]))
-  const fData = labels.map((_, i) => (fMap[i] != null ? fMap[i] : null))
-  const aData = labels.map((_, i) => (aMap[i] != null ? aMap[i] : null))
+  const labels = Array.from({ length: SLOTS }, (_, i) => slotLabel(i))
+  const fMap = Object.fromEntries(forecast.value.map(r => [Number(r.hour ?? r.slot), Number(r.priceCny)]))
+  const aMap = Object.fromEntries(actual.value.map(r => [Number(r.hour ?? r.slot), Number(r.priceCny)]))
+  const fData = labels.map((_, i) => (fMap[i] != null && !Number.isNaN(fMap[i]) ? fMap[i] : null))
+  const aData = labels.map((_, i) => (aMap[i] != null && !Number.isNaN(aMap[i]) ? aMap[i] : null))
   chart.setOption({
     backgroundColor: 'transparent',
     tooltip: { trigger: 'axis' },
     legend: { data: ['预测', '实际'], textStyle: { color: '#8fb7e6' } },
-    grid: { left: 52, right: 24, top: 40, bottom: 28 },
+    grid: { left: 52, right: 24, top: 40, bottom: 36 },
+    dataZoom: [
+      { type: 'inside', start: 0, end: 100 },
+      { type: 'slider', start: 0, end: 100, height: 18, bottom: 4 }
+    ],
     xAxis: {
       type: 'category',
       data: labels,
-      axisLabel: { color: '#8fb7e6', fontSize: 10 },
+      axisLabel: {
+        color: '#8fb7e6',
+        fontSize: 10,
+        interval: 3
+      },
       axisLine: { lineStyle: { color: 'rgba(58,160,216,.35)' } }
     },
     yAxis: {
@@ -165,8 +251,8 @@ function renderChart() {
       splitLine: { lineStyle: { color: 'rgba(58,160,216,.12)' } }
     },
     series: [
-      { name: '预测', type: 'line', data: fData, smooth: true, connectNulls: false, itemStyle: { color: '#5ec8f0' } },
-      { name: '实际', type: 'line', data: aData, smooth: true, connectNulls: false, itemStyle: { color: '#d4a84b' } }
+      { name: '预测', type: 'line', data: fData, smooth: true, showSymbol: false, connectNulls: false, itemStyle: { color: '#5ec8f0' } },
+      { name: '实际', type: 'line', data: aData, smooth: true, showSymbol: false, connectNulls: false, itemStyle: { color: '#d4a84b' } }
     ]
   }, true)
 }
@@ -183,16 +269,81 @@ function applyPayload(d) {
     peakHourErr: c.peakHourErr != null ? c.peakHourErr : d.peakHourErr,
     sampleHours: c.sampleHours != null ? c.sampleHours : d.sampleHours
   }
-  zone.value = d.zone || 'DE-LU'
-  fxEurCny.value = d.fxEurCny || 7.8
+  dayStat.value = d.dayStat || {}
+  zone.value = d.zone || 'SX-SPOT'
+  marketLabel.value = d.marketLabel || '山西现货 96 点'
   disclaimer.value = d.disclaimer || ''
+  aiReview.value = d.aiReview || c.aiReview || ''
   if (d.city) city.value = d.city
+  const key = chatSessionKey()
+  if (key !== chatKey) {
+    chatKey = key
+    chatMessages.value = []
+  }
+}
+
+function onCityChange() {
+  chatMessages.value = []
+  chatKey = chatSessionKey()
+  loadDay()
+}
+
+function clearChat() {
+  chatMessages.value = []
+}
+
+/** 一键确认：分析没问题 → 写入电价知识 */
+async function confirmSaveKb() {
+  if (!aiReview.value || chatting.value) return
+  chatInput.value = '分析没问题，可以写入知识库'
+  await sendChat()
+}
+
+async function scrollChat() {
+  await nextTick()
+  const el = chatListRef.value
+  if (el) el.scrollTop = el.scrollHeight
+}
+
+async function sendChat() {
+  const text = chatInput.value.trim()
+  if (!text || chatting.value) return
+  chatMessages.value.push({ role: 'user', content: text })
+  chatInput.value = ''
+  await scrollChat()
+  chatting.value = true
+  try {
+    const history = chatMessages.value.slice(0, -1).map(m => ({ role: m.role, content: m.content }))
+    const res = await chatPriceReview({
+      tradeDate: tradeDate.value,
+      city: city.value,
+      message: text,
+      history
+    })
+    const data = res.data || {}
+    const reply = data.reply || data.message || '（无回复）'
+    chatMessages.value.push({ role: 'assistant', content: reply })
+    if (data.kbSaved) {
+      ElMessage.success(data.kbTitle
+        ? `已写入调控与电价知识库：${data.kbTitle}`
+        : '已写入调控与电价知识库')
+    } else if (data.kbError) {
+      ElMessage.warning(data.kbError)
+    }
+    await scrollChat()
+  } catch (e) {
+    chatMessages.value.pop()
+    chatInput.value = text
+    ElMessage.error(e?.message || '对话失败')
+  } finally {
+    chatting.value = false
+  }
 }
 
 async function loadDay() {
   loading.value = true
   try {
-    const res = await getPriceCurve({ tradeDate: tradeDate.value, city: CITY })
+    const res = await getPriceCurve({ tradeDate: tradeDate.value, city: city.value })
     applyPayload(res.data || {})
     await nextTick()
     ensureChart()
@@ -205,22 +356,55 @@ async function loadDay() {
 async function doRefresh() {
   refreshing.value = true
   try {
-    const res = await refreshPriceDay({ tradeDate: tradeDate.value, city: CITY })
+    const res = await refreshPriceDay({ tradeDate: tradeDate.value, city: city.value })
     applyPayload(res.data || {})
     if (res.data?.actualError) {
-      ElMessage.warning('实际电价拉取失败：' + res.data.actualError)
+      ElMessage.warning('实际电价生成失败：' + res.data.actualError)
     }
     if (res.data?.forecastError) {
       ElMessage.warning('预测拉取失败：' + res.data.forecastError)
     }
     if (!res.data?.actualError && !res.data?.forecastError) {
-      ElMessage.success('已更新预测与实际对比')
+      const fc = (res.data?.forecast || []).length
+      const ac = (res.data?.actual || []).length
+      if (fc > 0 && fc < SLOTS) {
+        ElMessage.warning(`预测仅 ${fc}/96 点，请再点一次「拉取并对比」刷新曲线`)
+      } else if (res.data?.aiSkipped) {
+        ElMessage.warning('对比已更新；DeepSeek 未配置，误差判断为占位说明')
+      } else if (res.data?.aiReview) {
+        ElMessage.success(`已更新对比（预测${fc}/实际${ac}点）并生成误差判断`)
+      } else {
+        ElMessage.success('已更新预测与山西 96 点对比')
+      }
     }
     await nextTick()
     ensureChart()
     renderChart()
   } finally {
     refreshing.value = false
+  }
+}
+
+async function doReview() {
+  reviewing.value = true
+  try {
+    const res = await reviewPriceDay({ tradeDate: tradeDate.value, city: city.value })
+    applyPayload(res.data || {})
+    if (res.data?.aiReview) {
+      aiReview.value = res.data.aiReview
+    }
+    if (res.data?.aiSkipped) {
+      ElMessage.warning('DeepSeek 未配置，已写入占位误差判断')
+    } else {
+      ElMessage.success('误差判断已更新')
+    }
+    await nextTick()
+    ensureChart()
+    renderChart()
+  } catch (e) {
+    ElMessage.error(e?.message || 'AI 复盘失败')
+  } finally {
+    reviewing.value = false
   }
 }
 
@@ -263,6 +447,7 @@ onBeforeUnmount(() => {
   gap: 12px;
   margin-bottom: 14px;
 }
+.stat-row { margin-top: -4px; }
 .kpi {
   padding: 12px 14px;
   border-radius: 8px;
@@ -284,14 +469,81 @@ onBeforeUnmount(() => {
   color: #e8f6ff;
 }
 .panel-sub { font-size: 12px; color: #8fb7e6; }
-.chart-box { width: 100%; height: 360px; }
+.panel-actions { display: flex; gap: 8px; align-items: center; }
+.chart-box { width: 100%; height: 380px; }
 .empty-hint {
   text-align: center;
   color: #8fb7e6;
   font-size: 13px;
   padding: 8px 0 4px;
 }
+.ai-review {
+  white-space: pre-wrap;
+  line-height: 1.7;
+  color: #d7ebff;
+  font-size: 14px;
+}
+.review-seed {
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(58, 160, 216, 0.2);
+  background: rgba(8, 22, 40, 0.45);
+  max-height: 180px;
+  overflow: auto;
+}
+.review-label {
+  font-size: 12px;
+  color: #8fb7e6;
+  margin-bottom: 6px;
+}
+.chat-list {
+  max-height: 320px;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 12px;
+  min-height: 80px;
+}
+.chat-bubble {
+  max-width: 92%;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(58, 160, 216, 0.18);
+}
+.chat-bubble.user {
+  align-self: flex-end;
+  background: rgba(58, 160, 216, 0.18);
+}
+.chat-bubble.assistant {
+  align-self: flex-start;
+  background: rgba(10, 28, 48, 0.55);
+}
+.chat-role {
+  font-size: 11px;
+  color: #8fb7e6;
+  margin-bottom: 4px;
+}
+.chat-content {
+  white-space: pre-wrap;
+  line-height: 1.65;
+  color: #e8f6ff;
+  font-size: 13px;
+}
+.chat-input-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 10px;
+  align-items: end;
+}
+.chat-tip {
+  margin-top: 8px;
+  font-size: 12px;
+  color: #8fb7e6;
+}
 @media (max-width: 1100px) {
   .kpi-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .chat-input-row { grid-template-columns: 1fr; }
 }
 </style>

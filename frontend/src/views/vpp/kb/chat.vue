@@ -94,7 +94,7 @@
           @click="ask(q)"
         >{{ q }}</el-button>
         <el-divider />
-        <el-button text type="primary" @click="$router.push('/ai/kb')">维护知识库</el-button>
+        <el-button text type="primary" @click="$router.push('/ai/kb')">维护调控与电价知识库</el-button>
         <el-button text type="primary" @click="$router.push('/ai/advice')">调控规则建议</el-button>
         <el-button text type="primary" @click="$router.push('/control/scheme')">调控方案库</el-button>
       </aside>
@@ -130,6 +130,10 @@ const messages = ref([
 const quickAsks = [
   '什么是虚拟电厂？',
   '什么是削峰？',
+  '调峰和调频的核心区别是什么？',
+  '价格型和激励型需求响应有什么差异？',
+  '虚拟电厂市场申报要考虑哪些风险？',
+  '为什么可调容量会缩水？',
   '怎么新建调控需求？',
   '如何模拟下发？',
   '规则建议和 AI 有什么区别？',

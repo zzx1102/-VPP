@@ -1,13 +1,19 @@
 package com.ruoyi.system.domain;
 
 import java.math.BigDecimal;
+import com.ruoyi.common.annotation.Excel;
+import com.ruoyi.common.annotation.Excel.ColumnType;
 
 public class VppFlexItem
 {
     private Long itemId;
     private Long declarationId;
+    /** 表头文字与前端导入模板逐字绑定，改名会直接破坏 Excel 导入 */
+    @Excel(name = "点号", sort = 1, cellType = ColumnType.NUMERIC)
     private Integer pointIndex;
+    @Excel(name = "上调MW", sort = 2)
     private BigDecimal upMw;
+    @Excel(name = "下调MW", sort = 3)
     private BigDecimal downMw;
 
     public Long getItemId() { return itemId; }

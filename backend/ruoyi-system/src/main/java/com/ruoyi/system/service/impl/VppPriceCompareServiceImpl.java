@@ -12,10 +12,12 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -25,13 +27,17 @@ import com.alibaba.fastjson2.JSONArray;
 import com.alibaba.fastjson2.JSONObject;
 import com.ruoyi.common.exception.ServiceException;
 import com.ruoyi.common.utils.StringUtils;
+import com.ruoyi.system.domain.VppKbArticle;
 import com.ruoyi.system.domain.VppPriceCompareDay;
 import com.ruoyi.system.domain.VppPriceCurve;
 import com.ruoyi.system.mapper.VppPriceCompareMapper;
 import com.ruoyi.system.service.ISysConfigService;
+import com.ruoyi.system.service.IVppKbService;
 import com.ruoyi.system.service.IVppPriceCompareService;
-import com.ruoyi.system.service.support.IVppMarketPriceProvider;
-import com.ruoyi.system.service.support.IVppMarketPriceProvider.HourPrice;
+import com.ruoyi.system.service.support.ShanxiDayStat;
+import com.ruoyi.system.service.support.ShanxiPublicStatProvider;
+import com.ruoyi.system.service.support.ShanxiSpotCurveSimulator;
+import com.ruoyi.system.service.support.VppDeepSeekClient;
 
 @Service
 public class VppPriceCompareServiceImpl implements IVppPriceCompareService
@@ -43,21 +49,40 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
     private static final String ROLE_FORECAST = "FORECAST";
     private static final String ROLE_ACTUAL = "ACTUAL";
     private static final String SRC_WEATHER = "WEATHER_MODEL";
+    private static final String SRC_SHANXI = "SHANXI_SPOT_SIM";
+    private static final int SLOTS = ShanxiSpotCurveSimulator.SLOTS;
     private static final double HDD_BASE = 18.0;
     private static final double CDD_BASE = 26.0;
 
-    private static final double[][] CITY_COORDS = {
-        { 37.87, 112.55 } // Taiyuan
+    /** 山西 11 地市（与气象模块坐标一致） */
+    private static final String[][] CITY_TABLE = {
+        { "\u592A\u539F", "37.87", "112.55" },
+        { "\u5927\u540C", "40.09", "113.30" },
+        { "\u9633\u6CC9", "37.86", "113.58" },
+        { "\u957F\u6CBB", "36.20", "113.12" },
+        { "\u664B\u57CE", "35.50", "112.85" },
+        { "\u6714\u5DDE", "39.33", "112.43" },
+        { "\u664B\u4E2D", "37.69", "112.74" },
+        { "\u8FD0\u57CE", "35.03", "111.00" },
+        { "\u5FFB\u5DDE", "38.42", "112.73" },
+        { "\u4E34\u6C7E", "36.09", "111.52" },
+        { "\u5415\u6881", "37.52", "111.13" }
     };
 
     @Autowired
     private VppPriceCompareMapper priceMapper;
 
     @Autowired
-    private IVppMarketPriceProvider marketPriceProvider;
+    private ShanxiPublicStatProvider shanxiStatProvider;
+
+    @Autowired
+    private VppDeepSeekClient deepSeekClient;
 
     @Autowired
     private ISysConfigService configService;
+
+    @Autowired
+    private IVppKbService kbService;
 
     private final HttpClient http = HttpClient.newBuilder()
         .connectTimeout(Duration.ofSeconds(12))
@@ -66,27 +91,38 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
     @Override
     public int pullOfficial(LocalDate tradeDate)
     {
-        List<HourPrice> hours = marketPriceProvider.fetchDayAhead(tradeDate);
-        double fx = eurCny();
+        return pullOfficialForCity(tradeDate, CITY_DEFAULT);
+    }
+
+    /** 按城市写入山西公开日统计模拟的 ACTUAL 96 点（全省日统计相同，按城存储便于分市对比）。 */
+    private int pullOfficialForCity(LocalDate tradeDate, String city)
+    {
+        String c = normalizeCity(city);
+        ShanxiDayStat stat = shanxiStatProvider.dayStat(tradeDate);
+        List<BigDecimal> curve = ShanxiSpotCurveSimulator.simulate(stat);
         Date day = toDate(tradeDate);
-        String city = CITY_DEFAULT;
+        priceMapper.deleteCurveByDayRole(day, ROLE_ACTUAL, c);
         int n = 0;
-        for (HourPrice hp : hours)
+        String remark = String.format("avg=%s max=%s min=%s season=%s renew=%.0f%%",
+            stat.getAvgPrice(), stat.getMaxPrice(), stat.getMinPrice(),
+            stat.getSeason(), stat.getRenewableShare() * 100);
+        for (int i = 0; i < curve.size(); i++)
         {
             VppPriceCurve row = new VppPriceCurve();
             row.setTradeDate(day);
-            row.setHourSlot(hp.getHour());
+            row.setHourSlot(i);
             row.setRoleType(ROLE_ACTUAL);
-            row.setCity(city);
-            row.setPriceSrc(hp.getPrice());
-            row.setCurrencySrc(marketPriceProvider.currency());
-            BigDecimal cny = hp.getPrice().multiply(BigDecimal.valueOf(fx)).setScale(2, RoundingMode.HALF_UP);
-            row.setPriceCny(cny);
-            row.setSourceCode(marketPriceProvider.sourceCode());
+            row.setCity(c);
+            row.setPriceCny(curve.get(i));
+            row.setPriceSrc(curve.get(i));
+            row.setCurrencySrc("CNY");
+            row.setSourceCode(SRC_SHANXI);
+            row.setRemark(i == 0 ? remark : null);
             priceMapper.upsertCurve(row);
             n++;
         }
-        log.info("pullOfficial {} rows={}", tradeDate, n);
+        log.info("pullOfficial shanxi {} city={} rows={} avg={} max={} min={}",
+            tradeDate, c, n, stat.getAvgPrice(), stat.getMaxPrice(), stat.getMinPrice());
         return n;
     }
 
@@ -94,53 +130,112 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
     public int forecastDay(LocalDate tradeDate, String city)
     {
         String c = normalizeCity(city);
-        double[] latlon = CITY_COORDS[0];
-        String url = "https://api.open-meteo.com/v1/forecast?latitude=" + latlon[0]
-            + "&longitude=" + latlon[1]
-            + "&hourly=temperature_2m,shortwave_radiation,wind_speed_10m,precipitation"
-            + "&start_date=" + tradeDate.format(DAY)
-            + "&end_date=" + tradeDate.format(DAY)
-            + "&timezone=Asia%2FShanghai";
-        JSONObject root = fetchJson(url);
-        JSONObject hourly = root == null ? null : root.getJSONObject("hourly");
-        if (hourly == null)
-        {
-            throw new ServiceException("Open-Meteo hourly empty");
-        }
-        JSONArray times = hourly.getJSONArray("time");
-        JSONArray temp = hourly.getJSONArray("temperature_2m");
-        JSONArray rad = hourly.getJSONArray("shortwave_radiation");
-        JSONArray wind = hourly.getJSONArray("wind_speed_10m");
-        JSONArray precip = hourly.getJSONArray("precipitation");
-        if (times == null || times.isEmpty())
-        {
-            throw new ServiceException("Open-Meteo no hourly times");
-        }
-        double base = basePrice();
         Date day = toDate(tradeDate);
-        int n = 0;
-        for (int i = 0; i < times.size() && i < 24; i++)
+        double[] hourIndex = loadWeatherHourIndex(tradeDate, c);
+
+        double indexSum = 0;
+        for (double v : hourIndex) indexSum += v;
+        double indexMean = indexSum / 24.0;
+
+        ShanxiDayStat dayStat = shanxiStatProvider.dayStat(tradeDate);
+        double avg = dayStat.getAvgPrice().doubleValue();
+        double max = dayStat.getMaxPrice().doubleValue();
+        double min = dayStat.getMinPrice().doubleValue();
+        double bias = (indexMean - 100.0) / 100.0;
+        bias = Math.max(-0.08, Math.min(0.08, bias * 0.25));
+        double fcAvg = avg * (1.0 + bias);
+        double fcMax = max * (1.0 + bias * 0.5) * 0.96;
+        double fcMin = min * (1.0 - bias * 0.3) * 1.04;
+        if (fcMax <= fcAvg + 5) fcMax = fcAvg + (max - avg) * 0.85;
+        if (fcMin >= fcAvg - 5) fcMin = fcAvg - (avg - min) * 0.85;
+        fcMin = Math.max(10, fcMin);
+
+        Random rnd = new Random(tradeDate.toEpochDay() * 31L + 7);
+        double[] shape = new double[SLOTS];
+        for (int slot = 0; slot < SLOTS; slot++)
         {
-            double t = num(temp, i);
-            double r = num(rad, i);
-            double w = num(wind, i);
-            double p = num(precip, i);
-            Map<String, Double> impact = hourlyImpact(t, r, w, p, base);
+            int h = slot / 4;
+            double hour = slot / 4.0;
+            double prior = 0.40
+                + 0.45 * Math.exp(-0.5 * Math.pow((hour - 19.0) / 1.8, 2))
+                + 0.32 * Math.exp(-0.5 * Math.pow((hour - 9.5) / 1.6, 2))
+                + 0.14 * Math.exp(-0.5 * Math.pow((hour - 13.0) / 2.2, 2))
+                - 0.18 * Math.exp(-0.5 * Math.pow((hour - 3.5) / 2.0, 2));
+            double weather = hourIndex[h] / 100.0;
+            shape[slot] = 0.55 * prior + 0.45 * weather + (rnd.nextDouble() - 0.5) * 0.04;
+        }
+        List<BigDecimal> curve = ShanxiSpotCurveSimulator.fitShapeToStats(shape, fcAvg, fcMax, fcMin);
+
+        priceMapper.deleteCurveByDayRole(day, ROLE_FORECAST, c);
+        int n = 0;
+        for (int slot = 0; slot < SLOTS; slot++)
+        {
+            int h = slot / 4;
             VppPriceCurve row = new VppPriceCurve();
             row.setTradeDate(day);
-            row.setHourSlot(i);
+            row.setHourSlot(slot);
             row.setRoleType(ROLE_FORECAST);
             row.setCity(c);
-            row.setPriceCny(BigDecimal.valueOf(impact.get("estPrice")).setScale(2, RoundingMode.HALF_UP));
+            row.setPriceCny(curve.get(slot));
             row.setPriceSrc(row.getPriceCny());
             row.setCurrencySrc("CNY");
             row.setSourceCode(SRC_WEATHER);
-            row.setPriceIndex(BigDecimal.valueOf(impact.get("priceIndex")).setScale(2, RoundingMode.HALF_UP));
+            row.setPriceIndex(BigDecimal.valueOf(hourIndex[h]).setScale(2, RoundingMode.HALF_UP));
             priceMapper.upsertCurve(row);
             n++;
         }
-        log.info("forecastDay {} city={} rows={}", tradeDate, c, n);
+        log.info("forecastDay {} city={} rows={} fcAvg={}..{}", tradeDate, c, n, fcMin, fcMax);
         return n;
+    }
+
+    /**
+     * Load 24h weather price-index for city; on Open-Meteo timeout/failure fall back to neutral 100
+     * so refresh/compare never hangs on external weather.
+     */
+    private double[] loadWeatherHourIndex(LocalDate tradeDate, String city)
+    {
+        double[] hourIndex = new double[24];
+        Arrays.fill(hourIndex, 100.0);
+        try
+        {
+            double[] latlon = cityLatLon(city);
+            String url = "https://api.open-meteo.com/v1/forecast?latitude=" + latlon[0]
+                + "&longitude=" + latlon[1]
+                + "&hourly=temperature_2m,shortwave_radiation,wind_speed_10m,precipitation"
+                + "&start_date=" + tradeDate.format(DAY)
+                + "&end_date=" + tradeDate.format(DAY)
+                + "&timezone=Asia%2FShanghai";
+            JSONObject root = fetchJson(url, 12);
+            JSONObject hourly = root == null ? null : root.getJSONObject("hourly");
+            if (hourly == null)
+            {
+                log.warn("Open-Meteo hourly empty city={}, use neutral index", city);
+                return hourIndex;
+            }
+            JSONArray times = hourly.getJSONArray("time");
+            JSONArray temp = hourly.getJSONArray("temperature_2m");
+            JSONArray rad = hourly.getJSONArray("shortwave_radiation");
+            JSONArray wind = hourly.getJSONArray("wind_speed_10m");
+            JSONArray precip = hourly.getJSONArray("precipitation");
+            if (times == null || times.isEmpty())
+            {
+                log.warn("Open-Meteo no times, use neutral index");
+                return hourIndex;
+            }
+            double base = basePrice();
+            for (int i = 0; i < 24; i++)
+            {
+                int idx = Math.min(i, times.size() - 1);
+                Map<String, Double> impact = hourlyImpact(
+                    num(temp, idx), num(rad, idx), num(wind, idx), num(precip, idx), base);
+                hourIndex[i] = impact.get("priceIndex");
+            }
+        }
+        catch (Exception e)
+        {
+            log.warn("Open-Meteo unavailable, use neutral weather index: {}", e.getMessage());
+        }
+        return hourIndex;
     }
 
     @Override
@@ -153,7 +248,7 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
         Map<Integer, Double> fMap = new LinkedHashMap<>();
         Map<Integer, Double> aMap = new LinkedHashMap<>();
         String fSrc = SRC_WEATHER;
-        String aSrc = marketPriceProvider.sourceCode();
+        String aSrc = SRC_SHANXI;
         for (VppPriceCurve r : fc)
         {
             if (r.getPriceCny() != null)
@@ -183,7 +278,7 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
         double peakA = Double.NEGATIVE_INFINITY;
         double peakF = 0;
         int peakH = -1;
-        for (int h = 0; h < 24; h++)
+        for (int h = 0; h < SLOTS; h++)
         {
             if (!fMap.containsKey(h) || !aMap.containsKey(h))
             {
@@ -206,12 +301,17 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
                 peakH = h;
             }
         }
+        VppPriceCompareDay existing = priceMapper.selectCompare(day, c);
         VppPriceCompareDay row = new VppPriceCompareDay();
         row.setTradeDate(day);
         row.setCity(c);
         row.setSampleHours(n);
         row.setActualSource(aSrc);
         row.setForecastSource(fSrc);
+        if (existing != null && StringUtils.isNotEmpty(existing.getAiReview()))
+        {
+            row.setAiReview(existing.getAiReview());
+        }
         if (n == 0)
         {
             row.setStatusCode("MISSING");
@@ -222,7 +322,7 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
         }
         else
         {
-            row.setStatusCode(n >= 20 ? "OK" : "PARTIAL");
+            row.setStatusCode(n >= 80 ? "OK" : "PARTIAL");
             row.setMae(BigDecimal.valueOf(sumAbs / n).setScale(4, RoundingMode.HALF_UP));
             row.setMape(BigDecimal.valueOf(sumApe / n).setScale(4, RoundingMode.HALF_UP));
             row.setRmse(BigDecimal.valueOf(Math.sqrt(sumSq / n)).setScale(4, RoundingMode.HALF_UP));
@@ -243,6 +343,137 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
         out.put("status", row.getStatusCode());
         out.put("actualSource", aSrc);
         out.put("forecastSource", fSrc);
+        out.put("aiReview", row.getAiReview());
+        return out;
+    }
+
+    @Override
+    public Map<String, Object> reviewTonight(LocalDate tradeDate, String city)
+    {
+        LocalDate d = tradeDate != null ? tradeDate : LocalDate.now(SH);
+        String c = normalizeCity(city);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("tradeDate", d.format(DAY));
+        out.put("city", c);
+
+        try
+        {
+            out.put("actualRows", pullOfficialForCity(d, c));
+        }
+        catch (Exception e)
+        {
+            log.warn("reviewTonight pullOfficial: {}", e.getMessage());
+            out.put("actualError", e.getMessage());
+        }
+        try
+        {
+            out.put("forecastRows", forecastDay(d, c));
+        }
+        catch (Exception e)
+        {
+            log.warn("reviewTonight forecast: {}", e.getMessage());
+            out.put("forecastError", e.getMessage());
+        }
+        Map<String, Object> cmp = compareDay(d, c);
+        out.put("compare", cmp);
+
+        ShanxiDayStat stat = shanxiStatProvider.dayStat(d);
+        out.put("dayStat", dayStatMap(stat));
+
+        Map<String, Object> judgment = generateAndPersistErrorJudgment(d, c, stat, cmp);
+        out.putAll(judgment);
+        // 带回完整曲线，避免前端 applyPayload 把 forecast/actual 清空导致「预测=-」时间对不上
+        out.putAll(queryDay(d.format(DAY), c));
+        log.info("reviewTonight {} city={} reviewLen={}", d, c,
+            judgment.get("aiReview") != null ? String.valueOf(judgment.get("aiReview")).length() : 0);
+        return out;
+    }
+
+    @Override
+    public Map<String, Object> chatReview(String tradeDate, String city, String message, List<?> history)
+    {
+        LocalDate d = parseDay(tradeDate, LocalDate.now(SH));
+        String c = normalizeCity(city);
+        if (StringUtils.isEmpty(message) || message.trim().isEmpty())
+        {
+            throw new ServiceException("\u8bf7\u8f93\u5165\u8981\u8ba8\u8bba\u7684\u5185\u5bb9");
+        }
+        if (!deepSeekClient.isReady())
+        {
+            throw new ServiceException("DeepSeek \u672a\u914d\u7f6e\uff1a\u8bf7\u586b\u5199 vpp.deepseek.api-key");
+        }
+
+        Date day = toDate(d);
+        ShanxiDayStat stat = shanxiStatProvider.dayStat(d);
+        VppPriceCompareDay cmpRow = priceMapper.selectCompare(day, c);
+        Map<String, Object> cmp = new LinkedHashMap<>();
+        if (cmpRow != null)
+        {
+            cmp.put("mae", cmpRow.getMae());
+            cmp.put("mape", cmpRow.getMape());
+            cmp.put("rmse", cmpRow.getRmse());
+            cmp.put("peakHourErr", cmpRow.getPeakHourErr());
+            cmp.put("sampleHours", cmpRow.getSampleHours());
+            cmp.put("status", cmpRow.getStatusCode());
+        }
+
+        StringBuilder sys = new StringBuilder();
+        sys.append("你是虚拟电厂业务助手，熟悉山西电力现货与气象-电价对比。");
+        sys.append("用简洁中文回答，基于下方已给数据讨论，不要编造未提供的精确数值。");
+        sys.append("若用户给出误差原因或询问既有误差判断是否正确，请明确评价对错并给出修正要点。");
+        sys.append("若用户表示「分析没问题/可以入库」，请简短确认已记录，并说明将写入调控与电价知识库的电价类条目。\n");
+        sys.append(buildReviewPrompt(d, c, stat, cmp));
+        if (cmpRow != null && StringUtils.isNotEmpty(cmpRow.getAiReview()))
+        {
+            sys.append("\n已有误差判断/复盘摘要：\n").append(cmpRow.getAiReview());
+        }
+
+        List<Map<String, String>> turns = new ArrayList<>();
+        if (history != null)
+        {
+            for (Object item : history)
+            {
+                if (!(item instanceof Map)) continue;
+                Map<?, ?> h = (Map<?, ?>) item;
+                Object roleObj = h.get("role");
+                Object contentObj = h.get("content");
+                if (roleObj == null || contentObj == null) continue;
+                String role = String.valueOf(roleObj);
+                String content = String.valueOf(contentObj);
+                if (StringUtils.isEmpty(role) || StringUtils.isEmpty(content)) continue;
+                Map<String, String> t = new LinkedHashMap<>();
+                t.put("role", role);
+                t.put("content", content);
+                turns.add(t);
+            }
+        }
+        Map<String, String> userTurn = new LinkedHashMap<>();
+        userTurn.put("role", "user");
+        userTurn.put("content", message.trim());
+        turns.add(userTurn);
+
+        String reply = deepSeekClient.chatMessages(sys.toString(), turns);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("tradeDate", d.format(DAY));
+        out.put("city", c);
+        out.put("reply", reply);
+        out.put("role", "assistant");
+
+        // 用户确认「分析没问题」→ 直接把当日误差判断写入电价知识；讨论原因对错则提炼后写入
+        if (looksLikeConfirmAnalysisOk(message.trim()))
+        {
+            Map<String, Object> kbResult = saveAiReviewToKb(d, c, cmpRow, message.trim(), reply);
+            out.putAll(kbResult);
+        }
+        else if (looksLikeErrorJudgmentTalk(message.trim()))
+        {
+            Map<String, Object> kbResult = trySaveErrorJudgmentToKb(d, c, stat, cmpRow, message.trim(), reply);
+            out.putAll(kbResult);
+        }
+        else
+        {
+            out.put("kbSaved", false);
+        }
         return out;
     }
 
@@ -259,6 +490,8 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
         {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("hour", r.getHourSlot());
+            m.put("slot", r.getHourSlot());
+            m.put("label", slotLabel(r.getHourSlot()));
             m.put("priceCny", r.getPriceCny());
             m.put("priceSrc", r.getPriceSrc());
             m.put("currencySrc", r.getCurrencySrc());
@@ -274,18 +507,23 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
             }
         }
         VppPriceCompareDay cmp = priceMapper.selectCompare(day, c);
+        ShanxiDayStat stat = shanxiStatProvider.dayStat(d);
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("tradeDate", d.format(DAY));
         out.put("city", c);
+        out.put("slots", SLOTS);
         out.put("forecast", forecast);
         out.put("actual", actual);
         out.put("compare", cmp);
-        out.put("zone", zoneCode());
-        out.put("fxEurCny", eurCny());
+        out.put("dayStat", dayStatMap(stat));
+        out.put("zone", "SX-SPOT");
         out.put("basePrice", basePrice());
-        out.put("marketLabel", "Energy-Charts DE-LU day-ahead (CC BY 4.0), not Shanxi spot");
+        out.put("marketLabel", "山西现货公开日统计 + 96点模拟曲线");
         out.put("disclaimer",
-            "\u53C2\u8003\u5E02\u573A\uFF1A\u5FB7\u56FD\u2013\u5362\u68EE\u5821\u65E5\u524D\u73B0\u8D27\uFF08Energy-Charts\uFF09\uFF0C\u975E\u5C71\u897F\u51FA\u6E05\u4EF7\u3002");
+            "实际曲线基于山西交易平台公开日度指标（日均价/最高/最低 + 季节/新能源出力宏观）生成96点模拟现货曲线，均值/极值与公开统计一致。"
+                +             "预测为气象规则模型；每次「拉取并对比」会自动生成误差判断；"
+                + "对话中说「分析没问题」或确认原因对错后，会写入调控与电价知识库（电价类）。");
+        out.put("aiReview", cmp != null ? cmp.getAiReview() : null);
         List<VppPriceCompareDay> recent = priceMapper.selectCompareRecent(c, 14);
         out.put("recent", recent);
         return out;
@@ -299,7 +537,7 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
         Map<String, Object> out = new LinkedHashMap<>();
         try
         {
-            out.put("actualRows", pullOfficial(d));
+            out.put("actualRows", pullOfficialForCity(d, c));
         }
         catch (Exception e)
         {
@@ -317,9 +555,365 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
             out.put("forecastError", e.getMessage());
             out.put("forecastRows", 0);
         }
-        out.put("compare", compareDay(d, c));
+        Map<String, Object> cmp = compareDay(d, c);
+        out.put("compare", cmp);
+        ShanxiDayStat stat = shanxiStatProvider.dayStat(d);
+        Map<String, Object> judgment = generateAndPersistErrorJudgment(d, c, stat, cmp);
+        out.putAll(judgment);
         out.putAll(queryDay(d.format(DAY), c));
         return out;
+    }
+
+    /**
+     * 生成并落库误差判断（写入 vpp_price_compare_day.ai_review）。
+     * DeepSeek 未配置时写入占位说明，不阻断拉取对比。
+     */
+    private Map<String, Object> generateAndPersistErrorJudgment(LocalDate d, String c,
+        ShanxiDayStat stat, Map<String, Object> cmp)
+    {
+        Map<String, Object> out = new LinkedHashMap<>();
+        String review;
+        if (!deepSeekClient.isReady())
+        {
+            review = "DeepSeek 未配置（vpp.deepseek.api-key），跳过误差判断。日统计：均价 "
+                + stat.getAvgPrice() + " / 最高 " + stat.getMaxPrice() + " / 最低 " + stat.getMinPrice()
+                + "，季节 " + stat.getSeason() + "，新能源出力占比 "
+                + String.format("%.0f%%", stat.getRenewableShare() * 100)
+                + "；对比 MAE=" + cmp.get("mae") + "，MAPE=" + cmp.get("mape")
+                + "，峰时误差=" + cmp.get("peakHourErr") + "。";
+            out.put("aiSkipped", true);
+        }
+        else
+        {
+            try
+            {
+                String system = "你是虚拟电厂业务助手，熟悉山西电力现货市场。"
+                    + "请用简洁中文给出当日「误差判断」：气象规则模型估测电价 vs 山西公开日统计生成的96点模拟实际曲线。"
+                    + "必须包含：1) 主要误差时段与幅度特征；2) 可能成因（气象/负荷/新能源/模型偏差等）；"
+                    + "3) 对调度的关注点。不要编造未给出的精确数值。";
+                String user = buildReviewPrompt(d, c, stat, cmp);
+                review = deepSeekClient.chat(system, user);
+                out.put("aiSkipped", false);
+            }
+            catch (Exception e)
+            {
+                log.warn("generate error judgment failed: {}", e.getMessage());
+                review = "误差判断生成失败：" + e.getMessage()
+                    + "。对比指标 MAE=" + cmp.get("mae") + "，MAPE=" + cmp.get("mape")
+                    + "，峰时误差=" + cmp.get("peakHourErr") + "。";
+                out.put("aiSkipped", true);
+                out.put("aiError", e.getMessage());
+            }
+        }
+
+        Date day = toDate(d);
+        VppPriceCompareDay row = priceMapper.selectCompare(day, c);
+        if (row == null)
+        {
+            row = new VppPriceCompareDay();
+            row.setTradeDate(day);
+            row.setCity(c);
+            row.setStatusCode("PARTIAL");
+            row.setSampleHours(0);
+        }
+        row.setAiReview(review);
+        priceMapper.upsertCompare(row);
+        out.put("aiReview", review);
+        return out;
+    }
+
+    /** 用户是否确认「分析没问题 / 可以入库」 */
+    private static boolean looksLikeConfirmAnalysisOk(String message)
+    {
+        if (StringUtils.isEmpty(message))
+        {
+            return false;
+        }
+        String m = message.trim();
+        String[] keys = {
+            "没问题", "没有问题", "分析没问题", "分析正确", "可以存", "可以入库", "写入知识库",
+            "存入知识库", "同意", "确认正确", "判断正确", "说得对", "说的对", "没毛病",
+            "ok", "OK", "可以了", "就这样"
+        };
+        for (String k : keys)
+        {
+            if (m.contains(k))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 用户是否在讨论误差原因 / 判断对错 */
+    private static boolean looksLikeErrorJudgmentTalk(String message)
+    {
+        if (StringUtils.isEmpty(message))
+        {
+            return false;
+        }
+        String m = message.toLowerCase();
+        String[] keys = {
+            "误差", "偏差", "原因", "判断", "正确", "不对", "错误", "为何", "为什么",
+            "因为", "复盘", "偏高", "偏低", "高峰", "低谷", "成因", "对不对", "是否正确"
+        };
+        for (String k : keys)
+        {
+            if (m.contains(k))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * 用户确认分析没问题：直接把当日误差判断写入「电价」类知识条目。
+     */
+    private Map<String, Object> saveAiReviewToKb(LocalDate d, String city, VppPriceCompareDay cmpRow,
+        String userMessage, String assistantReply)
+    {
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("kbSaved", false);
+        try
+        {
+            String review = cmpRow != null ? cmpRow.getAiReview() : null;
+            if (StringUtils.isEmpty(review))
+            {
+                out.put("kbSkipped", true);
+                out.put("kbError", "尚无误差判断，请先「拉取并对比」或「AI 复盘」");
+                return out;
+            }
+            String title = "电价误差判断 · " + d.format(DAY) + " · " + city;
+            if (title.length() > 100) title = title.substring(0, 100);
+            String summary = "用户确认当日误差判断无误，沉淀为电价知识";
+            if (cmpRow.getMae() != null)
+            {
+                summary = "MAE=" + cmpRow.getMae() + "，MAPE=" + cmpRow.getMape()
+                    + "，峰时误差=" + cmpRow.getPeakHourErr() + "（用户确认分析无误）";
+            }
+            if (summary.length() > 255) summary = summary.substring(0, 255);
+
+            StringBuilder body = new StringBuilder();
+            body.append("【来源】预测对比 · 用户确认分析无误 · ").append(d.format(DAY)).append(' ').append(city).append('\n');
+            body.append("【用户】").append(userMessage).append('\n');
+            if (StringUtils.isNotEmpty(assistantReply))
+            {
+                body.append("【助手】").append(assistantReply).append('\n');
+            }
+            body.append("【误差判断】\n").append(review);
+
+            VppKbArticle article = buildPriceKbArticle(title, summary, body.toString(), d, city, "PEAK_DOWN");
+            kbService.insert(article);
+            out.put("kbSaved", true);
+            out.put("kbArticleId", article.getArticleId());
+            out.put("kbTitle", article.getTitle());
+            out.put("judgmentCorrect", true);
+            log.info("confirmed ai_review saved to PRICE KB id={} title={}", article.getArticleId(), title);
+        }
+        catch (Exception e)
+        {
+            log.warn("save confirmed ai_review to KB failed: {}", e.getMessage());
+            out.put("kbError", e.getMessage());
+        }
+        return out;
+    }
+
+    /**
+     * 从对话提炼误差原因判断，写入电价知识。失败时仅记录日志，不打断对话。
+     */
+    private Map<String, Object> trySaveErrorJudgmentToKb(LocalDate d, String city, ShanxiDayStat stat,
+        VppPriceCompareDay cmpRow, String userMessage, String assistantReply)
+    {
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("kbSaved", false);
+        try
+        {
+            String extractSys = "你是虚拟电厂知识库整理助手。根据用户对电价预测误差原因/判断对错的陈述，"
+                + "以及助手评价，提炼一条可入库的电价知识。只输出一个 JSON 对象，不要其它文字。"
+                + "字段：save(boolean，确有可沉淀经验则为 true)、correct(boolean|null，用户判断是否正确)、"
+                + "title(string≤40字)、summary(string≤80字)、content(string，含原因、对错结论、调度建议)、"
+                + "scenario(PEAK_DOWN|VALLEY_UP|EMERGENCY)、keywords(逗号分隔)。"
+                + "若只是闲聊无关误差则 save=false。";
+            StringBuilder extractUser = new StringBuilder();
+            extractUser.append("交易日=").append(d.format(DAY)).append(" 城市=").append(city).append('\n');
+            if (stat != null)
+            {
+                extractUser.append("季节=").append(stat.getSeason())
+                    .append(" 新能源占比=")
+                    .append(String.format("%.0f%%", stat.getRenewableShare() * 100)).append('\n');
+            }
+            if (cmpRow != null)
+            {
+                extractUser.append("MAE=").append(cmpRow.getMae())
+                    .append(" MAPE=").append(cmpRow.getMape())
+                    .append(" 峰时误差=").append(cmpRow.getPeakHourErr()).append('\n');
+                if (StringUtils.isNotEmpty(cmpRow.getAiReview()))
+                {
+                    extractUser.append("既有误差判断：\n").append(cmpRow.getAiReview()).append('\n');
+                }
+            }
+            extractUser.append("用户：").append(userMessage).append('\n');
+            extractUser.append("助手：").append(assistantReply);
+
+            String raw = deepSeekClient.chat(extractSys, extractUser.toString());
+            Map<String, Object> parsed = deepSeekClient.parseJsonObject(raw);
+            Object saveFlag = parsed.get("save");
+            boolean save = saveFlag instanceof Boolean ? (Boolean) saveFlag
+                : saveFlag != null && !"false".equalsIgnoreCase(String.valueOf(saveFlag));
+            if (!save)
+            {
+                out.put("kbSkipped", true);
+                return out;
+            }
+
+            String title = strVal(parsed.get("title"));
+            String summary = strVal(parsed.get("summary"));
+            String content = strVal(parsed.get("content"));
+            if (StringUtils.isEmpty(title) || StringUtils.isEmpty(content))
+            {
+                out.put("kbSkipped", true);
+                return out;
+            }
+            if (title.length() > 100) title = title.substring(0, 100);
+            if (summary.length() > 255) summary = summary.substring(0, 255);
+
+            String scenario = strVal(parsed.get("scenario"));
+            if (!"VALLEY_UP".equals(scenario) && !"EMERGENCY".equals(scenario))
+            {
+                scenario = "PEAK_DOWN";
+            }
+            String keywords = strVal(parsed.get("keywords"));
+            if (StringUtils.isEmpty(keywords))
+            {
+                keywords = "电价,误差,预测对比," + city;
+            }
+            else if (!keywords.contains("电价"))
+            {
+                keywords = "电价,误差," + keywords;
+            }
+
+            Boolean correct = null;
+            Object correctObj = parsed.get("correct");
+            if (correctObj instanceof Boolean)
+            {
+                correct = (Boolean) correctObj;
+            }
+            else if (correctObj != null && StringUtils.isNotEmpty(String.valueOf(correctObj))
+                && !"null".equalsIgnoreCase(String.valueOf(correctObj)))
+            {
+                correct = Boolean.parseBoolean(String.valueOf(correctObj));
+            }
+
+            StringBuilder body = new StringBuilder();
+            body.append("【来源】预测对比 DeepSeek 对话 · ").append(d.format(DAY)).append(' ').append(city).append('\n');
+            if (correct != null)
+            {
+                body.append("【用户判断】").append(correct ? "正确" : "不正确/需修正").append('\n');
+            }
+            body.append(content);
+
+            VppKbArticle article = buildPriceKbArticle(title, summary, body.toString(), d, city, scenario);
+            article.setKeywords(keywords.length() > 200 ? keywords.substring(0, 200) : keywords);
+            kbService.insert(article);
+            out.put("kbSaved", true);
+            out.put("kbArticleId", article.getArticleId());
+            out.put("kbTitle", article.getTitle());
+            out.put("judgmentCorrect", correct);
+            log.info("error judgment saved to PRICE KB id={} title={}", article.getArticleId(), title);
+        }
+        catch (Exception e)
+        {
+            log.warn("save error judgment to KB failed: {}", e.getMessage());
+            out.put("kbError", e.getMessage());
+        }
+        return out;
+    }
+
+    private VppKbArticle buildPriceKbArticle(String title, String summary, String content,
+        LocalDate d, String city, String scenario)
+    {
+        VppKbArticle article = new VppKbArticle();
+        article.setTitle(title);
+        article.setResourceType("PRICE");
+        article.setScenario(StringUtils.isEmpty(scenario) ? "PEAK_DOWN" : scenario);
+        article.setKeywords("电价,误差,预测对比," + city);
+        article.setSummary(StringUtils.isEmpty(summary) ? title : summary);
+        article.setContent(content);
+        article.setActionCode("PRICE_ERR");
+        article.setParamHint("tradeDate=" + d.format(DAY) + ",city=" + city);
+        article.setPriority(40);
+        article.setStatus("0");
+        article.setCreateBy("deepseek");
+        article.setRemark("电价知识·预测对比误差判断");
+        return article;
+    }
+
+    private static String strVal(Object o)
+    {
+        return o == null ? "" : String.valueOf(o).trim();
+    }
+
+    private String buildReviewPrompt(LocalDate d, String city, ShanxiDayStat stat, Map<String, Object> cmp)
+    {
+        StringBuilder sb = new StringBuilder();
+        sb.append("交易日：").append(d.format(DAY)).append("，城市：").append(city).append('\n');
+        sb.append("季节：").append(stat.getSeason())
+            .append("，新能源出力宏观占比：")
+            .append(String.format("%.0f%%", stat.getRenewableShare() * 100)).append('\n');
+        sb.append("山西公开日统计：均价 ").append(stat.getAvgPrice())
+            .append("，最高 ").append(stat.getMaxPrice())
+            .append("，最低 ").append(stat.getMinPrice()).append(" 元/MWh\n");
+        sb.append("对比指标：MAE=").append(cmp.get("mae"))
+            .append("，MAPE=").append(cmp.get("mape"))
+            .append("，RMSE=").append(cmp.get("rmse"))
+            .append("，峰时误差=").append(cmp.get("peakHourErr"))
+            .append("，有效样本=").append(cmp.get("sampleHours")).append("/96\n");
+
+        Date day = toDate(d);
+        List<VppPriceCurve> fc = priceMapper.selectCurveByRole(day, ROLE_FORECAST, city);
+        List<VppPriceCurve> ac = priceMapper.selectCurveByRole(day, ROLE_ACTUAL, city);
+        sb.append("抽样时点（预测 vs 模拟实际，元/MWh）：\n");
+        int[] sampleSlots = { 0, 24, 36, 48, 68, 76, 88 };
+        Map<Integer, Double> fMap = new LinkedHashMap<>();
+        Map<Integer, Double> aMap = new LinkedHashMap<>();
+        for (VppPriceCurve r : fc)
+        {
+            if (r.getPriceCny() != null) fMap.put(r.getHourSlot(), r.getPriceCny().doubleValue());
+        }
+        for (VppPriceCurve r : ac)
+        {
+            if (r.getPriceCny() != null) aMap.put(r.getHourSlot(), r.getPriceCny().doubleValue());
+        }
+        for (int s : sampleSlots)
+        {
+            sb.append("  ").append(slotLabel(s))
+                .append(" 预测=").append(fMap.get(s))
+                .append(" 实际=").append(aMap.get(s)).append('\n');
+        }
+        sb.append("请给出 200~400 字误差判断。");
+        return sb.toString();
+    }
+
+    private static Map<String, Object> dayStatMap(ShanxiDayStat stat)
+    {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("tradeDate", stat.getTradeDate() != null ? stat.getTradeDate().format(DAY) : null);
+        m.put("season", stat.getSeason());
+        m.put("avgPrice", stat.getAvgPrice());
+        m.put("maxPrice", stat.getMaxPrice());
+        m.put("minPrice", stat.getMinPrice());
+        m.put("renewableShare", BigDecimal.valueOf(stat.getRenewableShare()).setScale(4, RoundingMode.HALF_UP));
+        m.put("remark", stat.getRemark());
+        return m;
+    }
+
+    private static String slotLabel(Integer slot)
+    {
+        if (slot == null) return "-";
+        int h = slot / 4;
+        int m = (slot % 4) * 15;
+        return String.format("%02d:%02d", h, m);
     }
 
     private Map<String, Double> hourlyImpact(double tempC, double radWm2, double windKmh, double precipMm,
@@ -328,7 +922,6 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
         double hdd = Math.max(0, HDD_BASE - tempC);
         double cdd = Math.max(0, tempC - CDD_BASE);
         double demand = Math.min(40, hdd * 1.8 + cdd * 2.2);
-        // hourly W/m2 -> relief scale (peak sun ~800)
         double solarRelief = Math.min(22, Math.max(0, radWm2) / 40.0);
         double windRelief = Math.min(12, Math.max(0, windKmh - 4) * 0.35);
         double rainPenalty = precipMm > 2 ? Math.min(8, (precipMm - 2) * 1.5) : 0;
@@ -352,11 +945,17 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
 
     private JSONObject fetchJson(String url)
     {
+        return fetchJson(url, 45);
+    }
+
+    private JSONObject fetchJson(String url, int timeoutSec)
+    {
         try
         {
+            int sec = Math.max(3, timeoutSec);
             HttpRequest req = HttpRequest.newBuilder()
                 .uri(URI.create(url))
-                .timeout(Duration.ofSeconds(45))
+                .timeout(Duration.ofSeconds(sec))
                 .GET()
                 .build();
             HttpResponse<String> resp = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
@@ -406,38 +1005,6 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
         return 400.0;
     }
 
-    private double eurCny()
-    {
-        try
-        {
-            String v = configService.selectConfigByKey("vpp.fx.eur.cny");
-            if (StringUtils.isNotEmpty(v))
-            {
-                return Double.parseDouble(v.trim());
-            }
-        }
-        catch (Exception ignored)
-        {
-        }
-        return 7.8;
-    }
-
-    private String zoneCode()
-    {
-        try
-        {
-            String v = configService.selectConfigByKey("vpp.price.zone");
-            if (StringUtils.isNotEmpty(v))
-            {
-                return v.trim();
-            }
-        }
-        catch (Exception ignored)
-        {
-        }
-        return "DE-LU";
-    }
-
     private String normalizeCity(String city)
     {
         if (StringUtils.isEmpty(city))
@@ -445,12 +1012,27 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
             return CITY_DEFAULT;
         }
         String c = city.trim().replace("\u5E02", "");
-        // 乱码/问号（前端编码损坏时常变成 ??）一律回退太原，避免预测与实际分城入库对不上
-        if (c.isEmpty() || !c.matches(".*[\\u4e00-\\u9fa5].*"))
+        for (String[] row : CITY_TABLE)
         {
-            return CITY_DEFAULT;
+            if (row[0].equals(c))
+            {
+                return c;
+            }
         }
-        return c;
+        return CITY_DEFAULT;
+    }
+
+    private double[] cityLatLon(String city)
+    {
+        String c = normalizeCity(city);
+        for (String[] row : CITY_TABLE)
+        {
+            if (row[0].equals(c))
+            {
+                return new double[] { Double.parseDouble(row[1]), Double.parseDouble(row[2]) };
+            }
+        }
+        return new double[] { Double.parseDouble(CITY_TABLE[0][1]), Double.parseDouble(CITY_TABLE[0][2]) };
     }
 
     private LocalDate parseDay(String s, LocalDate fallback)

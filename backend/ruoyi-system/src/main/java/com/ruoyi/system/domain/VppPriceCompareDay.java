@@ -24,6 +24,8 @@ public class VppPriceCompareDay extends BaseEntity
     private String statusCode;
     private String actualSource;
     private String forecastSource;
+    /** DeepSeek nightly review text */
+    private String aiReview;
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
@@ -47,4 +49,6 @@ public class VppPriceCompareDay extends BaseEntity
     public void setActualSource(String actualSource) { this.actualSource = actualSource; }
     public String getForecastSource() { return forecastSource; }
     public void setForecastSource(String forecastSource) { this.forecastSource = forecastSource; }
+    public String getAiReview() { return aiReview; }
+    public void setAiReview(String aiReview) { this.aiReview = aiReview; }
 }

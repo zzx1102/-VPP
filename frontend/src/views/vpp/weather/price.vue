@@ -277,6 +277,11 @@ async function loadHistory() {
     await nextTick()
     ensureCharts()
     renderHistory()
+  } catch (e) {
+    hiDays.value = []
+    hiSummary.value = {}
+    hiRange.value = ''
+    ElMessage.warning('近一年气象归档加载较慢或失败，请稍后点「刷新」重试')
   } finally {
     loadingHi.value = false
   }

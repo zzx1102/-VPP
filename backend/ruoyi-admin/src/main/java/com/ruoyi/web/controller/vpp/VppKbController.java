@@ -22,7 +22,7 @@ import com.ruoyi.system.service.IVppKbService;
 
 /**
  * VPP-调控知识库、服务助手问答、规则建议接口。
- * 前端：智能调控 / 调控知识库、服务助手、调控规则建议；路径：/vpp/kb
+ * 前端：智能调控 / 调控与电价知识库、服务助手、调控规则建议；路径：/vpp/kb
  */
 @RestController
 @RequestMapping("/vpp/kb")
@@ -48,7 +48,7 @@ public class VppKbController extends BaseController
     }
 
     @PreAuthorize("@ss.hasPermi('vpp:kb:list')")
-    @Log(title = "调控知识库", businessType = BusinessType.INSERT)
+    @Log(title = "调控与电价知识库", businessType = BusinessType.INSERT)
     @PostMapping
     public AjaxResult add(@RequestBody VppKbArticle article)
     {
@@ -57,7 +57,7 @@ public class VppKbController extends BaseController
     }
 
     @PreAuthorize("@ss.hasPermi('vpp:kb:list')")
-    @Log(title = "调控知识库", businessType = BusinessType.UPDATE)
+    @Log(title = "调控与电价知识库", businessType = BusinessType.UPDATE)
     @PutMapping
     public AjaxResult edit(@RequestBody VppKbArticle article)
     {
@@ -66,7 +66,7 @@ public class VppKbController extends BaseController
     }
 
     @PreAuthorize("@ss.hasPermi('vpp:kb:list')")
-    @Log(title = "调控知识库", businessType = BusinessType.DELETE)
+    @Log(title = "调控与电价知识库", businessType = BusinessType.DELETE)
     @DeleteMapping("/{articleId}")
     public AjaxResult remove(@PathVariable Long articleId)
     {

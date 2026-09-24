@@ -3,12 +3,12 @@
 CREATE TABLE IF NOT EXISTS vpp_kb_article (
   article_id      bigint(20)     NOT NULL AUTO_INCREMENT,
   title           varchar(100)   NOT NULL,
-  resource_type   varchar(20)    NOT NULL DEFAULT 'ALL' COMMENT 'LOAD/STORAGE/PV/CHARGE/ALL',
+  resource_type   varchar(20)    NOT NULL DEFAULT 'ALL' COMMENT 'LOAD/STORAGE/PV/CHARGE/PRICE/ALL',
   scenario        varchar(32)    NOT NULL DEFAULT 'PEAK_DOWN' COMMENT 'PEAK_DOWN/VALLEY_UP/EMERGENCY',
   keywords        varchar(200)   DEFAULT '',
   summary         varchar(255)   DEFAULT '',
   content         text           NOT NULL,
-  action_code     varchar(32)    DEFAULT '' COMMENT 'AC_TEMP/ESS_DISCHARGE/EV_DELAY/LOAD_SHED/PV_CURTAIL',
+  action_code     varchar(32)    DEFAULT '' COMMENT 'AC_TEMP/ESS_DISCHARGE/EV_DELAY/LOAD_SHED/PV_CURTAIL/PRICE_ERR',
   param_hint      varchar(255)   DEFAULT '' COMMENT 'e.g. deltaTempC=1~3',
   priority        int(4)         DEFAULT 50,
   status          char(1)        DEFAULT '0' COMMENT '0=enable 1=disable',
@@ -19,7 +19,7 @@ CREATE TABLE IF NOT EXISTS vpp_kb_article (
   remark          varchar(255)   DEFAULT NULL,
   PRIMARY KEY (article_id),
   KEY idx_kb_type (resource_type, scenario, status)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='调控知识库条目';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='调控与电价知识库条目';
 
 INSERT INTO vpp_kb_article(title, resource_type, scenario, keywords, summary, content, action_code, param_hint, priority, status, create_by, create_time)
 SELECT * FROM (
@@ -93,11 +93,36 @@ SELECT * FROM (
     'CHECKLIST', 'mustPass=true', 100, '0', 'admin', sysdate()
 ) t WHERE NOT EXISTS (SELECT 1 FROM vpp_kb_article WHERE title='通用调控响应检查清单');
 
+INSERT INTO vpp_kb_article(title, resource_type, scenario, keywords, summary, content, action_code, param_hint, priority, status, create_by, create_time)
+SELECT * FROM (
+  SELECT '午间电价低估与新能源出力', 'PRICE', 'PEAK_DOWN', '电价,误差,新能源,午间,预测对比',
+    '午间预测偏低常与光伏/新能源出力估计偏差有关',
+    '预测对比常见模式：
+1) 午间（11:00~14:00）预测低于实际：多与光伏出力或负荷回升估计不准有关；
+2) 早晚高峰预测偏高：气象规则对尖峰抬升过猛；
+3) 峰时误差大时，先核对新能源宏观占比与季节特征，再调调度关注点。
+用户确认「分析没问题」后，可将当日误差判断沉淀为本类电价知识。',
+    'PRICE_ERR', 'focus=noon,renewable', 35, '0', 'admin', sysdate()
+) t WHERE NOT EXISTS (SELECT 1 FROM vpp_kb_article WHERE title='午间电价低估与新能源出力');
+
+INSERT INTO vpp_kb_article(title, resource_type, scenario, keywords, summary, content, action_code, param_hint, priority, status, create_by, create_time)
+SELECT * FROM (
+  SELECT '理论潜力大实际可用缩水', 'ALL', 'PEAK_DOWN', '可调容量,理论潜力,缩水,申报,同时率,SOC',
+    '额定/最大可调是上限；申报与调用要扣舒适、SOC、同时率与控制方式',
+    '聚合空调、储能、光伏、充电等资源时：
+1) 户号额定功率、最大可下调是理论上限；
+2) 空调受舒适区限制，储能受 SOC/倍率限制；
+3) 资源不同时在线，不能简单相加；
+4) LOCAL 控制与通讯风险需留裕度。
+本系统以【可调能力】96 点申报为实际可用量，编制计划优先用申报而非理论最大值。',
+    'CAPACITY_NOTE', 'useFlexDeclare=true', 30, '0', 'admin', sysdate()
+) t WHERE NOT EXISTS (SELECT 1 FROM vpp_kb_article WHERE title='理论潜力大实际可用缩水');
+
 -- menus
 INSERT INTO sys_menu VALUES('2700', '智能调控', '0', '7', 'ai', null, '', '', 1, 0, 'M', '0', '0', '', 'education', 'admin', sysdate(), '', null, '知识库、服务助手与规则建议')
 ON DUPLICATE KEY UPDATE menu_name=VALUES(menu_name), path=VALUES(path), remark=VALUES(remark);
-INSERT INTO sys_menu VALUES('2701', '调控知识库', '2700', '2', 'kb', 'vpp/kb/index', '', '', 1, 0, 'C', '0', '0', 'vpp:kb:list', 'documentation', 'admin', sysdate(), '', null, '设备调控知识条目')
-ON DUPLICATE KEY UPDATE menu_name=VALUES(menu_name), component=VALUES(component), perms=VALUES(perms), order_num=VALUES(order_num);
+INSERT INTO sys_menu VALUES('2701', '调控与电价知识库', '2700', '2', 'kb', 'vpp/kb/index', '', '', 1, 0, 'C', '0', '0', 'vpp:kb:list', 'documentation', 'admin', sysdate(), '', null, '设备调控 + 电价误差知识条目')
+ON DUPLICATE KEY UPDATE menu_name=VALUES(menu_name), component=VALUES(component), perms=VALUES(perms), order_num=VALUES(order_num), remark=VALUES(remark);
 INSERT INTO sys_menu VALUES('2702', '调控规则建议', '2700', '3', 'advice', 'vpp/kb/advice', '', '', 1, 0, 'C', '0', '0', 'vpp:kb:advice', 'guide', 'admin', sysdate(), '', null, '规则引擎按需求生成参数建议')
 ON DUPLICATE KEY UPDATE menu_name=VALUES(menu_name), component=VALUES(component), perms=VALUES(perms), order_num=VALUES(order_num), remark=VALUES(remark);
 INSERT INTO sys_menu VALUES('2703', '服务助手', '2700', '1', 'chat', 'vpp/kb/chat', '', '', 1, 0, 'C', '0', '0', 'vpp:kb:advice', 'message', 'admin', sysdate(), '', null, '名词解释与运维问答（AI定位）')

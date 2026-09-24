@@ -2,15 +2,16 @@
 import request from '@/utils/request'
 
 export function getWeatherCurrent() {
-  return request({ url: '/vpp/weather/current', method: 'get' })
+  return request({ url: '/vpp/weather/current', method: 'get', timeout: 60000 })
 }
 
 export function getWeatherForecast(query) {
-  return request({ url: '/vpp/weather/forecast', method: 'get', params: query })
+  return request({ url: '/vpp/weather/forecast', method: 'get', params: query, timeout: 60000 })
 }
 
 export function getWeatherHistory(query) {
-  return request({ url: '/vpp/weather/history', method: 'get', params: query })
+  // 近一年归档需拉 Open-Meteo，默认 10s 会先超时
+  return request({ url: '/vpp/weather/history', method: 'get', params: query, timeout: 120000 })
 }
 
 /** 山西 11 地市（与后端坐标顺序一致，用于接口中文乱码兜底） */

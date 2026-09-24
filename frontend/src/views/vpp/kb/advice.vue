@@ -75,7 +75,7 @@ const demands = ref([])
 const adviceList = ref([])
 const meta = reactive({ demand: null, planCount: 0, meterCount: 0, allocatedMw: 0, note: '' })
 
-const typeMap = { ALL: '通用', LOAD: '负荷', STORAGE: '储能', PV: '光伏', CHARGE: '充电' }
+const typeMap = { ALL: '通用', LOAD: '负荷', STORAGE: '储能', PV: '光伏', CHARGE: '充电', PRICE: '电价' }
 function typeLabel(v) { return typeMap[v] || v }
 
 function loadDemands() {

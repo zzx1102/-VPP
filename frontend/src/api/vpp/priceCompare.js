@@ -1,4 +1,4 @@
-/** VPP API - Ԥ�� vs �ٷ���۶Ա� */
+/** VPP API - forecast vs Shanxi 96pt actual */
 import request from '@/utils/request'
 
 export function getPriceCurve(query) {
@@ -6,5 +6,13 @@ export function getPriceCurve(query) {
 }
 
 export function refreshPriceDay(query) {
-  return request({ url: '/vpp/price/refresh', method: 'post', params: query })
+  return request({ url: '/vpp/price/refresh', method: 'post', params: query, timeout: 120000 })
+}
+
+export function reviewPriceDay(query) {
+  return request({ url: '/vpp/price/review', method: 'post', params: query, timeout: 120000 })
+}
+
+export function chatPriceReview(data) {
+  return request({ url: '/vpp/price/chat', method: 'post', data, timeout: 120000 })
 }

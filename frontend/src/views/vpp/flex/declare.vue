@@ -18,20 +18,25 @@
         <el-date-picker v-model="form.tradeDate" type="date" value-format="YYYY-MM-DD" placeholder="选择日期" />
       </el-form-item>
       <el-form-item>
-        <el-button :disabled="!canEdit" @click="fillDefaultCurve">生成默认曲线</el-button>
+        <el-upload
+          ref="uploadRef"
+          class="import-upload"
+          :action="importUrl"
+          :headers="uploadHeaders"
+          :show-file-list="false"
+          :before-upload="beforeImport"
+          :on-success="onImportSuccess"
+          :on-error="onImportError"
+          accept=".xlsx,.xls"
+        >
+          <el-button type="info" plain icon="Upload" :disabled="!canEdit">导入 96 点</el-button>
+        </el-upload>
+        <el-button :disabled="!canEdit" @click="downloadTemplate">下载模板</el-button>
         <el-button type="primary" :loading="saving" :disabled="!canEdit" @click="handleSaveDraft">保存草稿</el-button>
         <el-button type="success" :loading="submitting" :disabled="!canEdit || !declarationId" @click="handleSubmit">提交申报</el-button>
         <el-button @click="reloadDetail">刷新</el-button>
       </el-form-item>
     </el-form>
-
-    <el-alert
-      :title="editHint"
-      :type="alertType"
-      show-icon
-      :closable="false"
-      style="margin-bottom: 12px"
-    />
 
     <el-row :gutter="12" style="margin-bottom: 12px">
       <el-col :span="10">
@@ -95,6 +100,7 @@
 <script setup name="VppFlexDeclare">
 import { listFlex, getFlex, saveFlex, submitFlex } from '@/api/vpp/flex'
 import { listMeter } from '@/api/vpp/meter'
+import { getToken } from '@/utils/auth'
 import * as echarts from 'echarts'
 
 const { proxy } = getCurrentInstance()
@@ -108,7 +114,12 @@ const maxUpMw = ref(null)
 const maxDownMw = ref(null)
 const items = ref([])
 const chartRef = ref(null)
+const uploadRef = ref(null)
 const alloc = reactive({ start: 72, end: 83, upMw: 0.05, downMw: 0.1 })
+
+// 导入直连后端解析接口（与 meter/device 的 Excel 导入一致，不走 api/vpp/flex.js）
+const importUrl = import.meta.env.VITE_APP_BASE_API + '/vpp/flex/parsePoints'
+const uploadHeaders = { Authorization: 'Bearer ' + getToken() }
 
 let chart = null
 
@@ -137,21 +148,6 @@ const isPastTradeDate = computed(() => {
 
 const canEdit = computed(() => status.value !== 'SUBMITTED' && !isPastTradeDate.value)
 
-const alertType = computed(() => {
-  if (status.value === 'SUBMITTED') return 'success'
-  if (isPastTradeDate.value) return 'warning'
-  return 'info'
-})
-
-const editHint = computed(() => {
-  if (isPastTradeDate.value) {
-    return '今日之前的交易日不可修改（只读查看）。请选择今天或之后的日期进行申报。'
-  }
-  if (status.value === 'SUBMITTED') {
-    return '该日申报已提交，明细只读。'
-  }
-  return '先选开始/结束时刻，再填上下调 MW，点「分配到所选时段」。图表不可拖拽。今日之前不可改。'
-})
 
 const editPeak = computed(() => {
   let up = 0
@@ -324,35 +320,67 @@ function clearRangeAlloc() {
   renderChart()
 }
 
-function fillDefaultCurve() {
+function beforeImport(file) {
   if (!form.meterId) {
-    proxy.$modal.msgWarning('请先选择户号')
+    proxy.$modal.msgWarning('请先选择户号：导入值需要按户号上限夹取')
+    return false
+  }
+  if (!canEdit.value) {
+    proxy.$modal.msgWarning('当前状态不可修改')
+    return false
+  }
+  const ok = /\.xlsx?$/i.test(file.name)
+  if (!ok) proxy.$modal.msgError('请选择后缀为 xls 或 xlsx 的文件')
+  return ok
+}
+
+// 清空文件选择，否则连续选同一个文件不会再触发上传
+function resetUpload() {
+  uploadRef.value?.clearFiles()
+}
+
+function onImportSuccess(res) {
+  resetUpload()
+  // 后端业务错误走 AjaxResult 时 HTTP 仍是 200，必须判 code
+  if (!res || res.code !== 200) {
+    proxy.$modal.msgError((res && res.msg) || '导入失败')
     return
   }
-  const m = currentMeter() || {}
-  let up = Number(m.maxUpMw)
-  let down = Number(m.maxDownMw)
-  const agg = Number(m.aggregateMw) || Number(m.ratedMw) || 0.8
-  if (!(up > 0)) up = +(agg * 0.15).toFixed(3)
-  if (!(down > 0)) down = +(agg * 0.25).toFixed(3)
-  maxUpMw.value = up
-  maxDownMw.value = down
-  alloc.upMw = up
-  alloc.downMw = down
+  const map = {}
+  ;(res.data || []).forEach(p => { map[p.pointIndex] = p })
+  let capped = 0
   const list = []
   for (let i = 0; i < 96; i++) {
-    const hour = i / 4
-    const factor = (hour >= 18 && hour < 21) ? 1 : ((hour >= 9 && hour < 12) ? 0.7 : 0.35)
-    list.push({
-      pointIndex: i,
-      upMw: +(up * factor).toFixed(3),
-      downMw: +(down * factor).toFixed(3)
-    })
+    const p = map[i] || {}
+    const rawUp = Number(p.upMw) || 0
+    const rawDown = Number(p.downMw) || 0
+    const up = clampVal(rawUp, 'up')
+    const down = clampVal(rawDown, 'down')
+    if (up < rawUp || down < rawDown) capped++
+    list.push({ pointIndex: i, upMw: up, downMw: down })
   }
   items.value = list
-  if (!status.value) status.value = 'DRAFT'
   renderChart()
-  proxy.$modal.msgSuccess('已生成默认曲线，可用「按时段分配」再调')
+
+  const blank = Number(res.blankCount) || 0
+  const notes = []
+  if (blank) notes.push(blank + ' 个空值按 0 处理')
+  if (capped) notes.push(capped + ' 个点被夹取到户号上限')
+  const tail = '请确认曲线后点「保存草稿」'
+  if (notes.length) {
+    proxy.$modal.msgWarning('已导入 96 点（' + notes.join('，') + '）。' + tail)
+  } else {
+    proxy.$modal.msgSuccess('已导入 96 点。' + tail)
+  }
+}
+
+function onImportError() {
+  resetUpload()
+  proxy.$modal.msgError('导入失败，请检查网络或后端服务')
+}
+
+function downloadTemplate() {
+  proxy.download('vpp/flex/importTemplate', {}, 'flex_points_template.xlsx')
 }
 
 function applyDetail(data) {
@@ -493,6 +521,14 @@ onBeforeUnmount(() => {
   width: 100%;
   height: 300px;
   margin-bottom: 12px;
+}
+/* el-upload 会包一层 div，打断按钮间的相邻兄弟间距，这里补回来 */
+.import-upload {
+  display: inline-block;
+  margin-left: 8px;
+}
+.import-upload + .el-button {
+  margin-left: 8px;
 }
 .alloc-panel {
   margin-bottom: 12px;

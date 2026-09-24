@@ -1,10 +1,10 @@
 <template>
-<!-- VPP-MODULE: 调控知识库：维护空调/储能/充电等调控经验条目 -->
+<!-- VPP-MODULE: 调控与电价知识库：设备调控经验 + 电价误差复盘 -->
   <div class="app-container vpp-page">
     <div class="page-hero">
       <div>
-        <h3>调控知识库</h3>
-        <p>沉淀企业侧设备如何响应电网削峰的经验（空调调温、储能放电、有序充电等），供服务助手问答与规则建议检索。</p>
+        <h3>调控与电价知识库</h3>
+        <p>沉淀两类知识：① 设备侧调控经验（空调/储能/充电等）；② 电价预测误差判断与复盘（来自预测对比对话确认）。供服务助手与规则建议检索。</p>
       </div>
     </div>
 
@@ -68,7 +68,7 @@
             </el-form-item>
           </el-col>
         </el-row>
-        <el-form-item label="动作码"><el-input v-model="form.actionCode" placeholder="如 AC_TEMP / ESS_DISCHARGE" /></el-form-item>
+        <el-form-item label="动作码"><el-input v-model="form.actionCode" placeholder="如 AC_TEMP / ESS_DISCHARGE / PRICE_ERR" /></el-form-item>
         <el-form-item label="关键词"><el-input v-model="form.keywords" placeholder="逗号分隔" /></el-form-item>
         <el-form-item label="参数提示"><el-input v-model="form.paramHint" placeholder="如 deltaTempC=1~3" /></el-form-item>
         <el-form-item label="摘要" prop="summary"><el-input v-model="form.summary" maxlength="255" /></el-form-item>
@@ -96,7 +96,7 @@
 </template>
 
 <script setup name="VppKbIndex">
-/** 调控知识库：维护空调/储能/充电等调控经验条目 */
+/** 调控与电价知识库：设备调控 + 电价误差复盘 */
 import { listKb, addKb, updateKb, delKb } from '@/api/vpp/kb'
 
 const { proxy } = getCurrentInstance()
@@ -113,7 +113,8 @@ const typeOptions = [
   { v: 'LOAD', l: '负荷' },
   { v: 'STORAGE', l: '储能' },
   { v: 'PV', l: '光伏' },
-  { v: 'CHARGE', l: '充电' }
+  { v: 'CHARGE', l: '充电' },
+  { v: 'PRICE', l: '电价' }
 ]
 const rules = {
   title: [{ required: true, message: '必填', trigger: 'blur' }],

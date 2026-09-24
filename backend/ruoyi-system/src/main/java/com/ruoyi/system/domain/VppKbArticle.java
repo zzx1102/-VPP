@@ -3,7 +3,7 @@ package com.ruoyi.system.domain;
 import com.ruoyi.common.core.domain.BaseEntity;
 
 /**
- * VPP-调控知识库条目：按资源类型存放空调调温、储能放电等经验。
+ * VPP-调控与电价知识库条目：设备调控经验 + 电价误差复盘。
  */
 public class VppKbArticle extends BaseEntity
 {
@@ -11,7 +11,7 @@ public class VppKbArticle extends BaseEntity
 
     private Long articleId;
     private String title;
-    /** LOAD / STORAGE / PV / CHARGE / ALL */
+    /** LOAD / STORAGE / PV / CHARGE / PRICE / ALL */
     private String resourceType;
     /** PEAK_DOWN / VALLEY_UP / EMERGENCY */
     private String scenario;

@@ -30,6 +30,7 @@
         <result property="statusCode" column="status_code"/>
         <result property="actualSource" column="actual_source"/>
         <result property="forecastSource" column="forecast_source"/>
+        <result property="aiReview" column="ai_review"/>
         <result property="createTime" column="create_time"/>
         <result property="updateTime" column="update_time"/>
     </resultMap>
@@ -76,10 +77,10 @@
     <insert id="upsertCompare" parameterType="VppPriceCompareDay">
         insert into vpp_price_compare_day(
             trade_date, city, mae, mape, rmse, peak_hour_err, sample_hours, status_code,
-            actual_source, forecast_source, create_time, update_time
+            actual_source, forecast_source, ai_review, create_time, update_time
         ) values (
             #{tradeDate}, #{city}, #{mae}, #{mape}, #{rmse}, #{peakHourErr}, #{sampleHours}, #{statusCode},
-            #{actualSource}, #{forecastSource}, sysdate(), sysdate()
+            #{actualSource}, #{forecastSource}, #{aiReview}, sysdate(), sysdate()
         )
         on duplicate key update
             mae = values(mae),
@@ -90,12 +91,13 @@
             status_code = values(status_code),
             actual_source = values(actual_source),
             forecast_source = values(forecast_source),
+            ai_review = ifnull(values(ai_review), ai_review),
             update_time = sysdate()
     </insert>
 
     <select id="selectCompare" resultMap="CompareResult">
         select id, trade_date, city, mae, mape, rmse, peak_hour_err, sample_hours, status_code,
-               actual_source, forecast_source, create_time, update_time
+               actual_source, forecast_source, ai_review, create_time, update_time
         from vpp_price_compare_day
         where trade_date = #{tradeDate} and city = #{city}
         limit 1
@@ -103,7 +105,7 @@
 
     <select id="selectCompareRecent" resultMap="CompareResult">
         select id, trade_date, city, mae, mape, rmse, peak_hour_err, sample_hours, status_code,
-               actual_source, forecast_source, create_time, update_time
+               actual_source, forecast_source, ai_review, create_time, update_time
         from vpp_price_compare_day
         where city = #{city}
         order by trade_date desc

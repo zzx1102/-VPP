@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -56,6 +57,27 @@ public class VppWeatherServiceImpl implements IVppWeatherService
     private final HttpClient http = HttpClient.newBuilder()
         .connectTimeout(Duration.ofSeconds(25))
         .build();
+
+    /** 近一年归档缓存，避免每次打开页面都打外网超时 */
+    private static final long HISTORY_CACHE_TTL_MS = 2 * 60 * 60 * 1000L;
+    private final ConcurrentHashMap<String, CacheEntry> historyCache = new ConcurrentHashMap<>();
+
+    private static final class CacheEntry
+    {
+        final long expireAt;
+        final Map<String, Object> data;
+
+        CacheEntry(Map<String, Object> data, long ttlMs)
+        {
+            this.data = data;
+            this.expireAt = System.currentTimeMillis() + ttlMs;
+        }
+
+        boolean alive()
+        {
+            return System.currentTimeMillis() < expireAt;
+        }
+    }
 
     @Override
     public Map<String, Object> current()
@@ -152,11 +174,18 @@ public class VppWeatherServiceImpl implements IVppWeatherService
         {
             begin = end.minusDays(364);
         }
+        String cacheKey = loc[0] + "|" + begin.format(DAY) + "|" + end.format(DAY);
+        CacheEntry cached = historyCache.get(cacheKey);
+        if (cached != null && cached.alive())
+        {
+            return cached.data;
+        }
+        // wind_speed_10m_max 为现行字段；兼容旧名 windspeed_10m_max
         String url = "https://archive-api.open-meteo.com/v1/archive?latitude=" + loc[1]
             + "&longitude=" + loc[2]
             + "&start_date=" + begin.format(DAY)
             + "&end_date=" + end.format(DAY)
-            + "&daily=temperature_2m_max,temperature_2m_min,temperature_2m_mean,shortwave_radiation_sum,windspeed_10m_max,precipitation_sum"
+            + "&daily=temperature_2m_max,temperature_2m_min,temperature_2m_mean,shortwave_radiation_sum,wind_speed_10m_max,precipitation_sum"
             + "&timezone=Asia%2FShanghai";
         JSONObject root = fetchObject(url);
         List<Map<String, Object>> daysOut = buildDailySeries(root);
@@ -169,6 +198,7 @@ public class VppWeatherServiceImpl implements IVppWeatherService
         out.put("days", daysOut);
         out.put("summary", summarize(daysOut));
         out.put("drivers", driverExplain());
+        historyCache.put(cacheKey, new CacheEntry(out, HISTORY_CACHE_TTL_MS));
         return out;
     }
 
@@ -193,7 +223,11 @@ public class VppWeatherServiceImpl implements IVppWeatherService
         JSONArray tmin = daily.getJSONArray("temperature_2m_min");
         JSONArray tmean = daily.getJSONArray("temperature_2m_mean");
         JSONArray rad = daily.getJSONArray("shortwave_radiation_sum");
-        JSONArray wind = daily.getJSONArray("windspeed_10m_max");
+        JSONArray wind = daily.getJSONArray("wind_speed_10m_max");
+        if (wind == null)
+        {
+            wind = daily.getJSONArray("windspeed_10m_max");
+        }
         JSONArray rain = daily.getJSONArray("precipitation_sum");
         JSONArray code = daily.getJSONArray("weather_code");
         for (int i = 0; i < times.size(); i++)
