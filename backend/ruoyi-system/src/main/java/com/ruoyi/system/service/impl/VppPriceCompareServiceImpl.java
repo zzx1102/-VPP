@@ -444,7 +444,13 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
         {
             return CITY_DEFAULT;
         }
-        return city.trim().replace("\u5E02", "");
+        String c = city.trim().replace("\u5E02", "");
+        // 乱码/问号（前端编码损坏时常变成 ??）一律回退太原，避免预测与实际分城入库对不上
+        if (c.isEmpty() || !c.matches(".*[\\u4e00-\\u9fa5].*"))
+        {
+            return CITY_DEFAULT;
+        }
+        return c;
     }
 
     private LocalDate parseDay(String s, LocalDate fallback)

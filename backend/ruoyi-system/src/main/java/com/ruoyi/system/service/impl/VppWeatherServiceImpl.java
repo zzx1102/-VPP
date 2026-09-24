@@ -54,7 +54,7 @@ public class VppWeatherServiceImpl implements IVppWeatherService
     private ISysConfigService configService;
 
     private final HttpClient http = HttpClient.newBuilder()
-        .connectTimeout(Duration.ofSeconds(12))
+        .connectTimeout(Duration.ofSeconds(25))
         .build();
 
     @Override
@@ -426,60 +426,95 @@ public class VppWeatherServiceImpl implements IVppWeatherService
 
     private JSONObject fetchObject(String url)
     {
-        try
+        Exception last = null;
+        for (int attempt = 1; attempt <= 3; attempt++)
         {
-            HttpRequest req = HttpRequest.newBuilder()
-                .uri(URI.create(url))
-                .timeout(Duration.ofSeconds(45))
-                .GET()
-                .build();
-            HttpResponse<String> resp = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-            if (resp.statusCode() < 200 || resp.statusCode() >= 300)
+            try
             {
-                throw new ServiceException("\u6C14\u8C61\u63A5\u53E3\u5931\u8D25 HTTP " + resp.statusCode());
+                HttpRequest req = HttpRequest.newBuilder()
+                    .uri(URI.create(url))
+                    .timeout(Duration.ofSeconds(60))
+                    .GET()
+                    .build();
+                HttpResponse<String> resp = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+                if (resp.statusCode() < 200 || resp.statusCode() >= 300)
+                {
+                    throw new ServiceException("\u6C14\u8C61\u63A5\u53E3\u5931\u8D25 HTTP " + resp.statusCode());
+                }
+                return JSON.parseObject(resp.body());
             }
-            return JSON.parseObject(resp.body());
+            catch (ServiceException e)
+            {
+                throw e;
+            }
+            catch (Exception e)
+            {
+                last = e;
+                log.warn("weather fetch attempt {}/3 failed: {}", attempt, e.getMessage());
+                try
+                {
+                    Thread.sleep(400L * attempt);
+                }
+                catch (InterruptedException ie)
+                {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+            }
         }
-        catch (ServiceException e)
-        {
-            throw e;
-        }
-        catch (Exception e)
-        {
-            log.warn("weather fetch failed: {}", e.getMessage());
-            throw new ServiceException("\u65E0\u6CD5\u83B7\u53D6\u6C14\u8C61\u6570\u636E\uFF0C\u8BF7\u68C0\u67E5\u670D\u52A1\u5668\u5916\u7F51\u6216\u7A0D\u540E\u91CD\u8BD5");
-        }
+        log.warn("weather fetch failed: {}", last != null ? last.getMessage() : "unknown");
+        throw new ServiceException("\u65E0\u6CD5\u83B7\u53D6\u6C14\u8C61\u6570\u636E\uFF0C\u8BF7\u68C0\u67E5\u670D\u52A1\u5668\u5916\u7F51\u6216\u7A0D\u540E\u91CD\u8BD5");
     }
 
     private JSONArray fetchArrayOrObject(String url)
     {
         JSONObject one = null;
-        try
+        Exception last = null;
+        for (int attempt = 1; attempt <= 3; attempt++)
         {
-            HttpRequest req = HttpRequest.newBuilder()
-                .uri(URI.create(url))
-                .timeout(Duration.ofSeconds(45))
-                .GET()
-                .build();
-            HttpResponse<String> resp = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-            if (resp.statusCode() < 200 || resp.statusCode() >= 300)
+            try
             {
-                throw new ServiceException("\u6C14\u8C61\u63A5\u53E3\u5931\u8D25 HTTP " + resp.statusCode());
+                HttpRequest req = HttpRequest.newBuilder()
+                    .uri(URI.create(url))
+                    .timeout(Duration.ofSeconds(60))
+                    .GET()
+                    .build();
+                HttpResponse<String> resp = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+                if (resp.statusCode() < 200 || resp.statusCode() >= 300)
+                {
+                    throw new ServiceException("\u6C14\u8C61\u63A5\u53E3\u5931\u8D25 HTTP " + resp.statusCode());
+                }
+                String body = resp.body();
+                if (body != null && body.trim().startsWith("["))
+                {
+                    return JSON.parseArray(body);
+                }
+                one = JSON.parseObject(body);
+                last = null;
+                break;
             }
-            String body = resp.body();
-            if (body != null && body.trim().startsWith("["))
+            catch (ServiceException e)
             {
-                return JSON.parseArray(body);
+                throw e;
             }
-            one = JSON.parseObject(body);
+            catch (Exception e)
+            {
+                last = e;
+                log.warn("weather multi fetch attempt {}/3 failed: {}", attempt, e.getMessage());
+                try
+                {
+                    Thread.sleep(400L * attempt);
+                }
+                catch (InterruptedException ie)
+                {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+            }
         }
-        catch (ServiceException e)
+        if (last != null)
         {
-            throw e;
-        }
-        catch (Exception e)
-        {
-            log.warn("weather multi fetch failed: {}", e.getMessage());
+            log.warn("weather multi fetch failed: {}", last.getMessage());
             throw new ServiceException("\u65E0\u6CD5\u83B7\u53D6\u6C14\u8C61\u6570\u636E\uFF0C\u8BF7\u68C0\u67E5\u670D\u52A1\u5668\u5916\u7F51\u6216\u7A0D\u540E\u91CD\u8BD5");
         }
         JSONArray arr = new JSONArray();

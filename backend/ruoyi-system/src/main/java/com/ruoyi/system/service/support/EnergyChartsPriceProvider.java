@@ -41,7 +41,7 @@ public class EnergyChartsPriceProvider implements IVppMarketPriceProvider
     private ISysConfigService configService;
 
     private final HttpClient http = HttpClient.newBuilder()
-        .connectTimeout(Duration.ofSeconds(12))
+        .connectTimeout(Duration.ofSeconds(25))
         .build();
 
     @Override

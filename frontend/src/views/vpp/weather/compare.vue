@@ -3,17 +3,17 @@
   <div class="app-container vpp-page weather-page">
     <div class="page-hero">
       <div>
-        <h3>?????</h3>
-        <p>??????????? 24 ????? vs Energy-Charts ???????????��??????��??��??????C?????????????????</p>
+        <h3>预测对比</h3>
+        <p>模型 24 小时估测电价 vs Energy-Charts 日前现货（参考市场，非山西出清价；欧元按配置汇率折算 CNY）</p>
       </div>
       <div class="hero-actions">
-        <el-button @click="$router.push('/weather/price')">???????</el-button>
-        <el-button @click="$router.push('/weather/map')">??????</el-button>
+        <el-button @click="$router.push('/weather/price')">预测与电价</el-button>
+        <el-button @click="$router.push('/weather/map')">气象地图</el-button>
       </div>
     </div>
 
     <el-alert
-      :title="disclaimer || '?��??��???????C????????????Energy-Charts??CC BY 4.0????????????????????? EUR?????????? CNY??'"
+      :title="disclaimer || '参考市场：德国–卢森堡日前现货（Energy-Charts，CC BY 4.0），非山西出清价。价格源为 EUR，按配置汇率折算 CNY。'"
       type="warning"
       show-icon
       :closable="false"
@@ -21,52 +21,52 @@
     />
 
     <el-form :inline="true" class="query-card">
-      <el-form-item label="??????">
+      <el-form-item label="交易日">
         <el-date-picker
           v-model="tradeDate"
           type="date"
           value-format="YYYY-MM-DD"
-          placeholder="???????"
+          placeholder="选择日期"
           @change="loadDay"
         />
       </el-form-item>
       <el-form-item>
-        <el-button type="primary" :loading="loading" @click="loadDay">???</el-button>
-        <el-button type="success" :loading="refreshing" @click="doRefresh">?????????</el-button>
+        <el-button type="primary" :loading="loading" @click="loadDay">查询</el-button>
+        <el-button type="success" :loading="refreshing" @click="doRefresh">拉取并对比</el-button>
       </el-form-item>
     </el-form>
 
     <div class="kpi-row" v-loading="loading">
-      <div class="kpi"><div class="k">??</div><div class="v src">{{ statusText }}</div></div>
-      <div class="kpi"><div class="k">MAE</div><div class="v">{{ fmt(compare.mae, 2) }} <small>?</small></div></div>
+      <div class="kpi"><div class="k">状态</div><div class="v src">{{ statusText }}</div></div>
+      <div class="kpi"><div class="k">MAE</div><div class="v">{{ fmt(compare.mae, 2) }} <small>元</small></div></div>
       <div class="kpi"><div class="k">MAPE</div><div class="v">{{ fmt(compare.mape, 2) }} <small>%</small></div></div>
       <div class="kpi"><div class="k">RMSE</div><div class="v">{{ fmt(compare.rmse, 2) }}</div></div>
-      <div class="kpi"><div class="k">??????</div><div class="v">{{ fmt(compare.peakHourErr, 2) }}</div></div>
-      <div class="kpi"><div class="k">??����?</div><div class="v">{{ compare.sampleHours ?? '-' }} <small>/ 24</small></div></div>
+      <div class="kpi"><div class="k">峰时误差</div><div class="v">{{ fmt(compare.peakHourErr, 2) }}</div></div>
+      <div class="kpi"><div class="k">有效样本</div><div class="v">{{ compare.sampleHours ?? '-' }} <small>/ 24</small></div></div>
     </div>
 
     <el-card shadow="never" class="panel" v-loading="loading">
       <template #header>
         <div class="panel-head">
-          <span>{{ tradeDate }} ?? 24 ????? vs ?????CNY/MWh??</span>
-          <span class="panel-sub">zone {{ zone }} ?? FX {{ fxEurCny }}</span>
+          <span>{{ tradeDate }} · 24 小时曲线 vs 参考价（CNY/MWh）</span>
+          <span class="panel-sub">zone {{ zone }} · FX {{ fxEurCny }} · {{ city }}</span>
         </div>
       </template>
       <div ref="chartRef" class="chart-box"></div>
-      <div v-if="!hasCurve" class="empty-hint">??????????????????????????????????????????????????????????</div>
+      <div v-if="!hasCurve" class="empty-hint">暂无曲线。请选择交易日后点击「拉取并对比」；实际价依赖 Energy-Charts 外网可达。</div>
     </el-card>
 
     <el-card shadow="never" class="panel" style="margin-top: 12px" v-loading="loading">
       <template #header>
-        <div class="panel-head"><span>??????</span></div>
+        <div class="panel-head"><span>分时明细</span></div>
       </template>
       <el-table :data="tableRows" max-height="360" class="data-table">
-        <el-table-column label="��?" prop="hour" width="70" align="center" />
-        <el-table-column label="???(CNY)" prop="forecast" align="center" />
-        <el-table-column label="???(CNY)" prop="actual" align="center" />
-        <el-table-column label="???(EUR)" prop="actualEur" align="center" />
-        <el-table-column label="???" prop="err" align="center" />
-        <el-table-column label="??????" prop="index" align="center" />
+        <el-table-column label="时点" prop="hour" width="70" align="center" />
+        <el-table-column label="预测(CNY)" prop="forecast" align="center" />
+        <el-table-column label="实际(CNY)" prop="actual" align="center" />
+        <el-table-column label="实际(EUR)" prop="actualEur" align="center" />
+        <el-table-column label="误差" prop="err" align="center" />
+        <el-table-column label="电价指数" prop="index" align="center" />
       </el-table>
     </el-card>
   </div>
@@ -76,6 +76,8 @@
 import * as echarts from 'echarts'
 import { getPriceCurve, refreshPriceDay } from '@/api/vpp/priceCompare'
 
+const CITY = '太原'
+
 function todayStr() {
   const d = new Date()
   const p = n => String(n).padStart(2, '0')
@@ -83,6 +85,7 @@ function todayStr() {
 }
 
 const tradeDate = ref(todayStr())
+const city = ref(CITY)
 const loading = ref(false)
 const refreshing = ref(false)
 const forecast = ref([])
@@ -96,9 +99,9 @@ let chart
 
 const statusText = computed(() => {
   const s = compare.value?.statusCode || compare.value?.status
-  if (s === 'OK') return '????'
-  if (s === 'PARTIAL') return '????'
-  if (s === 'MISSING') return '???'
+  if (s === 'OK') return '完整'
+  if (s === 'PARTIAL') return '部分'
+  if (s === 'MISSING') return '缺失'
   return s || '-'
 })
 
@@ -146,7 +149,7 @@ function renderChart() {
   chart.setOption({
     backgroundColor: 'transparent',
     tooltip: { trigger: 'axis' },
-    legend: { data: ['???', '???'], textStyle: { color: '#8fb7e6' } },
+    legend: { data: ['预测', '实际'], textStyle: { color: '#8fb7e6' } },
     grid: { left: 52, right: 24, top: 40, bottom: 28 },
     xAxis: {
       type: 'category',
@@ -156,14 +159,14 @@ function renderChart() {
     },
     yAxis: {
       type: 'value',
-      name: '?/MWh',
+      name: '元/MWh',
       nameTextStyle: { color: '#8fb7e6' },
       axisLabel: { color: '#8fb7e6' },
       splitLine: { lineStyle: { color: 'rgba(58,160,216,.12)' } }
     },
     series: [
-      { name: '???', type: 'line', data: fData, smooth: true, connectNulls: false, itemStyle: { color: '#5ec8f0' } },
-      { name: '???', type: 'line', data: aData, smooth: true, connectNulls: false, itemStyle: { color: '#d4a84b' } }
+      { name: '预测', type: 'line', data: fData, smooth: true, connectNulls: false, itemStyle: { color: '#5ec8f0' } },
+      { name: '实际', type: 'line', data: aData, smooth: true, connectNulls: false, itemStyle: { color: '#d4a84b' } }
     ]
   }, true)
 }
@@ -183,12 +186,13 @@ function applyPayload(d) {
   zone.value = d.zone || 'DE-LU'
   fxEurCny.value = d.fxEurCny || 7.8
   disclaimer.value = d.disclaimer || ''
+  if (d.city) city.value = d.city
 }
 
 async function loadDay() {
   loading.value = true
   try {
-    const res = await getPriceCurve({ tradeDate: tradeDate.value, city: '??' })
+    const res = await getPriceCurve({ tradeDate: tradeDate.value, city: CITY })
     applyPayload(res.data || {})
     await nextTick()
     ensureChart()
@@ -201,16 +205,16 @@ async function loadDay() {
 async function doRefresh() {
   refreshing.value = true
   try {
-    const res = await refreshPriceDay({ tradeDate: tradeDate.value, city: '??' })
+    const res = await refreshPriceDay({ tradeDate: tradeDate.value, city: CITY })
     applyPayload(res.data || {})
     if (res.data?.actualError) {
-      ElMessage.warning('????????????' + res.data.actualError)
+      ElMessage.warning('实际电价拉取失败：' + res.data.actualError)
     }
     if (res.data?.forecastError) {
-      ElMessage.warning('???????????' + res.data.forecastError)
+      ElMessage.warning('预测拉取失败：' + res.data.forecastError)
     }
     if (!res.data?.actualError && !res.data?.forecastError) {
-      ElMessage.success('???????????')
+      ElMessage.success('已更新预测与实际对比')
     }
     await nextTick()
     ensureChart()

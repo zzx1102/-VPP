@@ -126,16 +126,20 @@ function selectCity(name) {
   renderMap()
 }
 
+// 去饱和「冷蓝 → 蓝灰 → 暖橙」，刻意不经过绿色；与 visualMap 图例共用同一组色
+const TEMP_HEX = ['#3b7ba8', '#5c94b8', '#9aa8b8', '#d0a878', '#d2805a']
+const TEMP_STOPS = [
+  [0, [59, 123, 168]],
+  [0.28, [92, 148, 184]],
+  [0.55, [154, 168, 184]],
+  [0.8, [208, 168, 120]],
+  [1, [210, 128, 90]]
+]
+
 function tempColor(t, minT, maxT) {
   const span = Math.max(0.1, maxT - minT)
   const r = Math.min(1, Math.max(0, (Number(t) - minT) / span))
-  const stops = [
-    [0, [26, 95, 138]],
-    [0.25, [58, 160, 216]],
-    [0.5, [60, 184, 137]],
-    [0.75, [212, 168, 75]],
-    [1, [224, 112, 64]]
-  ]
+  const stops = TEMP_STOPS
   let a = stops[0]
   let b = stops[stops.length - 1]
   for (let i = 0; i < stops.length - 1; i++) {
@@ -165,17 +169,17 @@ function renderMap() {
   }))
   const scatter = list.map(c => {
     const active = c.name === sel
-    const color = tempColor(c.temp, minT, maxT)
+    const size = Math.max(7, Math.min(13, 6 + Math.abs(Number(c.temp)) * 0.2))
     return {
       name: c.name,
       value: [c.lon, c.lat, c.temp, c.humidity, c.sky, c.priceIndex],
-      symbolSize: active ? 22 : Math.max(11, Math.min(18, 9 + Math.abs(Number(c.temp)) * 0.28)),
+      symbolSize: active ? size + 5 : size,
       itemStyle: {
-        color: active ? '#fff1b8' : color,
-        borderColor: active ? '#ffe08a' : 'rgba(255,255,255,.55)',
+        color: active ? '#f0d9a0' : tempColor(c.temp, minT, maxT),
+        borderColor: active ? '#ffe6b0' : 'rgba(255, 255, 255, 0.9)',
         borderWidth: active ? 2 : 1.2,
-        shadowBlur: active ? 18 : 12,
-        shadowColor: active ? 'rgba(255, 210, 120, .85)' : 'rgba(94, 200, 240, 0.5)'
+        shadowBlur: active ? 10 : 6,
+        shadowColor: active ? 'rgba(240, 217, 160, 0.6)' : 'rgba(2, 10, 20, 0.55)'
       }
     }
   })
@@ -183,12 +187,12 @@ function renderMap() {
     backgroundColor: 'transparent',
     tooltip: {
       trigger: 'item',
-      backgroundColor: 'rgba(6, 22, 40, 0.92)',
-      borderColor: 'rgba(76, 201, 255, 0.45)',
+      backgroundColor: 'rgba(6, 20, 36, 0.94)',
+      borderColor: 'rgba(150, 205, 240, 0.4)',
       borderWidth: 1,
-      padding: [10, 14],
+      padding: [9, 12],
       textStyle: { color: '#e8f6ff', fontSize: 12 },
-      extraCssText: 'backdrop-filter: blur(6px); box-shadow: 0 8px 28px rgba(0,20,50,.45); border-radius: 8px;',
+      extraCssText: 'border-radius:6px; box-shadow:0 6px 20px rgba(10,30,50,.28);',
       formatter: p => {
         const hit = list.find(c => c.name === p.name)
         if (!hit) return p.name
@@ -204,68 +208,62 @@ function renderMap() {
     visualMap: {
       min: minT,
       max: maxT,
-      right: 18,
-      bottom: 28,
+      right: 16,
+      bottom: 26,
       orient: 'vertical',
-      itemWidth: 12,
-      itemHeight: 120,
-      text: ['高温', '低温'],
-      textGap: 8,
-      textStyle: { color: '#9fc4e8', fontSize: 11 },
-      inRange: {
-        color: ['#165a86', '#2f96c8', '#3cb889', '#d4a84b', '#e07040']
-      },
-      backgroundColor: 'rgba(6, 22, 40, 0.55)',
-      borderColor: 'rgba(76, 201, 255, 0.28)',
-      padding: [10, 8],
-      calculable: true,
-      handleStyle: { color: '#e8f6ff', borderColor: '#4cc9ff' },
+      itemWidth: 10,
+      itemHeight: 110,
+      text: ['高', '低'],
+      textGap: 6,
+      textStyle: { color: '#7f9fbe', fontSize: 11 },
+      inRange: { color: TEMP_HEX },
+      backgroundColor: 'transparent',
+      borderWidth: 0,
+      padding: [4, 2],
+      calculable: false,
       seriesIndex: 0
     },
     geo: {
       map: 'shanxiWeather',
       roam: true,
-      zoom: 1.08,
+      zoom: 1.1,
       scaleLimit: { min: 0.7, max: 6 },
-      layoutCenter: ['46%', '52%'],
-      layoutSize: '94%',
-      label: { show: false },
+      layoutCenter: ['48%', '52%'],
+      layoutSize: '92%',
+      // 地市名常显。offset 上移 10px 避让下方气温气泡——太原/晋中中心点仅差约 12px，0 偏移必撞
+      label: {
+        show: true,
+        formatter: p => p.name,
+        offset: [0, -10],
+        color: '#eaf2fa',
+        fontSize: 12,
+        fontWeight: 600,
+        textBorderColor: 'rgba(4, 14, 26, 0.9)',
+        textBorderWidth: 3
+      },
       itemStyle: {
-        areaColor: {
-          type: 'radial',
-          x: 0.45,
-          y: 0.42,
-          r: 0.85,
-          colorStops: [
-            { offset: 0, color: 'rgba(22, 72, 118, 0.78)' },
-            { offset: 1, color: 'rgba(6, 28, 52, 0.88)' }
-          ]
-        },
-        borderColor: 'rgba(120, 210, 255, 0.85)',
-        borderWidth: 1.35,
-        shadowColor: 'rgba(40, 180, 255, 0.55)',
-        shadowBlur: 26,
-        shadowOffsetY: 2
+        areaColor: '#0e2438',
+        borderColor: 'rgba(150, 205, 240, 0.42)',
+        borderWidth: 1,
+        shadowBlur: 0
       },
       emphasis: {
         itemStyle: {
-          areaColor: 'rgba(58, 170, 255, 0.42)',
-          borderColor: '#9ae6ff',
-          borderWidth: 1.7,
-          shadowBlur: 22,
-          shadowColor: 'rgba(80, 200, 255, 0.7)'
+          areaColor: 'rgba(92, 148, 184, 0.45)',
+          borderColor: '#bfe4ff',
+          borderWidth: 1.4,
+          shadowBlur: 0
         },
-        label: { show: false }
+        label: { color: '#eaf2fa', fontWeight: 700 }
       },
       select: {
         itemStyle: {
-          areaColor: 'rgba(212, 168, 75, 0.4)',
-          borderColor: '#ffe08a',
-          borderWidth: 1.9,
-          shadowBlur: 24,
-          shadowColor: 'rgba(255, 200, 100, 0.55)'
+          areaColor: 'rgba(210, 168, 88, 0.32)',
+          borderColor: '#e8c070',
+          borderWidth: 1.6,
+          shadowBlur: 0
         },
-        label: { show: false }
+        label: { color: '#eaf2fa', fontWeight: 700 }
       },
       selectedMode: 'single'
     },
@@ -275,48 +273,29 @@ function renderMap() {
         type: 'map',
         geoIndex: 0,
         data: mapData,
-        selectedMode: 'single',
-        select: {
-          itemStyle: {
-            areaColor: 'rgba(212, 168, 75, 0.42)',
-            borderColor: '#ffe08a',
-            borderWidth: 1.8
-          }
-        }
+        selectedMode: 'single'
       },
       {
         name: '站点',
-        type: 'effectScatter',
+        type: 'scatter',
         coordinateSystem: 'geo',
         zlevel: 3,
-        rippleEffect: { brushType: 'stroke', scale: 3.6, period: 3.2 },
+        // 地名已贴在地块上，气泡只留温度
         label: {
           show: true,
-          formatter: p => `{name|${p.name}}  {temp|${Number(p.value[2]).toFixed(1)}°}`,
-          position: 'right',
-          distance: 8,
-          backgroundColor: 'rgba(6, 22, 40, 0.72)',
-          borderColor: 'rgba(76, 201, 255, 0.28)',
+          position: 'bottom',
+          distance: 5,
+          formatter: p => `${Number(p.value[2]).toFixed(1)}°`,
+          color: '#e8f6ff',
+          fontSize: 11,
+          fontWeight: 600,
+          backgroundColor: 'rgba(6, 20, 36, 0.72)',
+          borderColor: 'rgba(150, 205, 240, 0.3)',
           borderWidth: 1,
-          borderRadius: 4,
-          padding: [3, 7],
-          rich: {
-            name: {
-              color: '#e8f6ff',
-              fontSize: 11,
-              fontWeight: 600,
-              textBorderColor: 'rgba(0, 16, 36, 0.9)',
-              textBorderWidth: 2
-            },
-            temp: {
-              color: '#7ee0b8',
-              fontSize: 11,
-              fontWeight: 650,
-              textBorderColor: 'rgba(0, 16, 36, 0.9)',
-              textBorderWidth: 2
-            }
-          }
+          borderRadius: 3,
+          padding: [2, 5]
         },
+        emphasis: { scale: 1.15 },
         data: scatter
       }
     ]
@@ -410,44 +389,14 @@ onBeforeUnmount(() => {
   position: relative;
   width: 100%;
   height: 480px;
-  border-radius: 10px;
+  border-radius: 6px;
   overflow: hidden;
-  border: 1px solid rgba(76, 201, 255, 0.28);
-  background:
-    radial-gradient(ellipse 55% 48% at 46% 48%, rgba(36, 110, 180, 0.32), transparent 68%),
-    radial-gradient(ellipse 80% 70% at 50% 55%, rgba(8, 40, 72, 0.5), transparent 75%),
-    linear-gradient(165deg, rgba(4, 18, 36, 0.95) 0%, rgba(8, 32, 58, 0.9) 45%, rgba(4, 16, 32, 0.98) 100%);
-  box-shadow:
-    inset 0 0 60px rgba(40, 160, 255, 0.08),
-    inset 0 1px 0 rgba(140, 210, 255, 0.12),
-    0 0 0 1px rgba(76, 201, 255, 0.06);
+  border: 1px solid rgba(58, 160, 216, 0.18);
+  background: linear-gradient(168deg, #0b2136 0%, #081a2c 55%, #061423 100%);
 }
 .weather-map > * {
   position: relative;
   z-index: 1;
-}
-.weather-map::before {
-  content: '';
-  pointer-events: none;
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  opacity: 0.18;
-  background-image:
-    linear-gradient(rgba(90, 180, 255, 0.09) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(90, 180, 255, 0.09) 1px, transparent 1px);
-  background-size: 36px 36px;
-  mask-image: radial-gradient(ellipse 70% 65% at 46% 50%, #000 20%, transparent 75%);
-}
-.weather-map::after {
-  content: '';
-  pointer-events: none;
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  background:
-    radial-gradient(ellipse 40% 30% at 18% 12%, rgba(76, 201, 255, 0.1), transparent 60%),
-    radial-gradient(ellipse 35% 28% at 88% 82%, rgba(60, 184, 137, 0.08), transparent 55%);
 }
 .weather-side {
   padding: 14px 16px;
