@@ -81,7 +81,7 @@
               </div>
             </div>
 
-            <div class="panel grow">
+            <div class="panel grow" style="flex: 0 0 auto; height: 340px">
               <div class="p-hd">
                 <span class="p-title">资源结构</span>
                 <img class="p-zs" src="@/assets/threemaps/images/m-card/title-zs1.svg" alt="" />
@@ -191,7 +191,7 @@
               <div class="p-bd"><div ref="capRef" class="chart"></div></div>
             </div>
 
-            <div class="panel">
+            <div class="panel" style="margin-top: -10px">
               <div class="p-hd">
                 <span class="p-title">调控执行进度</span>
                 <img class="p-zs" src="@/assets/threemaps/images/m-card/title-zs1.svg" alt="" />
@@ -251,7 +251,6 @@
           <img src="@/assets/threemaps/images/bottom-menu-arrow-big.svg" alt="" />
           <img src="@/assets/threemaps/images/bottom-menu-arrow-small.svg" alt="" />
         </div>
-        <div class="ticker-meta">聚合容量 {{ aggMw }} MW · 今日计划 {{ planCnt }} · 成功率 {{ okRate }}%</div>
       </footer>
     </div>
   </div>
@@ -708,8 +707,8 @@ function renderCharts(payload) {
     tooltip: { trigger: 'item', backgroundColor: 'rgba(4,20,45,.92)', borderColor: '#1ec8ff', textStyle: { color: '#d7ecff', fontSize: 14 } },
     series: [{
       type: 'pie',
-      radius: ['52%', '72%'],
-      center: ['50%', '54%'],
+      radius: ['60%', '88%'],
+      center: ['50%', '50%'],
       padAngle: 3,
       label: { color: '#c5e3ff', fontSize: 13, formatter: '{b|{b}}\n{d|{d}%}', rich: { b: { fontSize: 13, color: '#9ecbff' }, d: { fontSize: 14, color: '#fff', fontWeight: 700 } } },
       labelLine: { length: 6, length2: 8, lineStyle: { color: 'rgba(30,180,255,.45)' } },
@@ -725,7 +724,7 @@ function renderCharts(payload) {
     graphic: [{
       type: 'group',
       left: 'center',
-      top: '48%',
+      top: '45%',
       children: [
         { type: 'text', style: { text: '资源', fill: '#8fc3ef', fontSize: 14, textAlign: 'center' }, left: 'center' },
         { type: 'text', style: { text: '结构', fill: '#e8f6ff', fontSize: 16, fontWeight: 700, textAlign: 'center' }, top: 14, left: 'center' }
@@ -1069,6 +1068,7 @@ function loadData() {
     ]
 
     tickers.splice(0, tickers.length,
+      '聚合容量 ' + num(s.aggregateMw).toFixed(2) + ' MW · 今日计划 ' + num(s.todayPlanCount) + ' · 成功率 ' + num(s.todaySuccessRate).toFixed(0) + '%',
       '在线户号 ' + num(s.meterCount) + '，聚合容量 ' + num(s.aggregateMw).toFixed(2) + ' MW',
       '今日调控计划 ' + num(s.todayPlanCount) + ' 项，执行成功率 ' + num(s.todaySuccessRate).toFixed(0) + '%',
       '累计执行电量 ' + exec.toFixed(3) + ' MWh，累计净收益 ' + num(s.totalNetAmount).toFixed(2) + ' 元',
@@ -1421,6 +1421,7 @@ onBeforeUnmount(() => {
   min-height: 0;
   display: grid;
   grid-template-columns: 400px 1fr 400px;
+  grid-template-rows: 1fr;
   gap: 10px;
   padding: 0 28px 4px;
 }
@@ -1790,7 +1791,8 @@ onBeforeUnmount(() => {
   overflow: auto;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  justify-content: flex-start;
+  gap: 8px;
   padding-right: 2px;
 }
 .rank-row {
@@ -1923,7 +1925,7 @@ onBeforeUnmount(() => {
   height: 72px;
   margin-top: 4px;
   display: grid;
-  grid-template-columns: 80px 1fr 80px 280px;
+  grid-template-columns: 80px 1fr 80px;
   align-items: center;
   gap: 8px;
   padding: 18px 24px 8px;
@@ -1960,13 +1962,6 @@ onBeforeUnmount(() => {
   animation: marquee 28s linear infinite;
 }
 .ticker-run span { font-size: 15px; color: #b7d8f7; }
-.ticker-meta {
-  font-size: 15px;
-  color: #7eb6e8;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-  font-family: "D-DIN", sans-serif;
-}
 @keyframes marquee {
   from { transform: translateX(0); }
   to { transform: translateX(-50%); }
