@@ -6,7 +6,7 @@ import com.fasterxml.jackson.annotation.JsonFormat;
 import com.ruoyi.common.core.domain.BaseEntity;
 
 /**
- * VPP 24h price curve point (FORECAST / ACTUAL).
+ * VPP 96-point (15min) price curve point (FORECAST / ACTUAL).
  */
 public class VppPriceCurve extends BaseEntity
 {

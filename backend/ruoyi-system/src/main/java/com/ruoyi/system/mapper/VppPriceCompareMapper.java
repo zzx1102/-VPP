@@ -10,6 +10,8 @@ public interface VppPriceCompareMapper
 {
     int upsertCurve(VppPriceCurve row);
 
+    int batchUpsertCurve(@Param("list") List<VppPriceCurve> list);
+
     int deleteCurveByDayRole(@Param("tradeDate") Date tradeDate, @Param("roleType") String roleType,
         @Param("city") String city);
 

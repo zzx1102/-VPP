@@ -53,6 +53,27 @@
             update_time = sysdate()
     </insert>
 
+    <insert id="batchUpsertCurve">
+        insert into vpp_price_curve(
+            trade_date, hour_slot, role_type, city, price_cny, price_src, currency_src,
+            source_code, price_index, remark, create_time, update_time
+        ) values
+        <foreach collection="list" item="r" separator=",">
+            (
+                #{r.tradeDate}, #{r.hourSlot}, #{r.roleType}, #{r.city}, #{r.priceCny}, #{r.priceSrc}, #{r.currencySrc},
+                #{r.sourceCode}, #{r.priceIndex}, #{r.remark}, sysdate(), sysdate()
+            )
+        </foreach>
+        on duplicate key update
+            price_cny = values(price_cny),
+            price_src = values(price_src),
+            currency_src = values(currency_src),
+            source_code = values(source_code),
+            price_index = values(price_index),
+            remark = values(remark),
+            update_time = sysdate()
+    </insert>
+
     <delete id="deleteCurveByDayRole">
         delete from vpp_price_curve
         where trade_date = #{tradeDate} and role_type = #{roleType} and city = #{city}

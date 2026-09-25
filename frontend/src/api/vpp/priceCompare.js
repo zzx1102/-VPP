@@ -2,7 +2,7 @@
 import request from '@/utils/request'
 
 export function getPriceCurve(query) {
-  return request({ url: '/vpp/price/curve', method: 'get', params: query })
+  return request({ url: '/vpp/price/curve', method: 'get', params: query, timeout: 60000 })
 }
 
 export function refreshPriceDay(query) {

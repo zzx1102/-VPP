@@ -94,7 +94,7 @@
           @click="ask(q)"
         >{{ q }}</el-button>
         <el-divider />
-        <el-button text type="primary" @click="$router.push('/ai/kb')">维护调控与电价知识库</el-button>
+        <el-button text type="primary" @click="$router.push('/ai/kb')">维护知识库</el-button>
         <el-button text type="primary" @click="$router.push('/ai/advice')">调控规则建议</el-button>
         <el-button text type="primary" @click="$router.push('/control/scheme')">调控方案库</el-button>
       </aside>

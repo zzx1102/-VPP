@@ -4,7 +4,7 @@
     <div class="page-hero">
       <div>
         <h3>预测对比</h3>
-        <p>气象规则模型 96 点估测电价 vs 山西公开日统计生成的模拟现货曲线（均价/最高/最低精确对齐）</p>
+        <p>气象规则模型 96 点估测电价 vs 山西公开日统计模拟现货（实际最多到今天的 D-1；今天及以后只展示预测）</p>
       </div>
     </div>
 
@@ -49,14 +49,8 @@
     </div>
 
     <el-card shadow="never" class="panel" v-loading="loading">
-      <template #header>
-        <div class="panel-head">
-          <span>{{ tradeDate }} · 96 点曲线（15 分钟）vs 山西模拟实际（CNY/MWh）</span>
-          <span class="panel-sub">{{ city }} · {{ marketLabel }}</span>
-        </div>
-      </template>
       <div ref="chartRef" class="chart-box"></div>
-      <div v-if="!hasCurve" class="empty-hint">暂无曲线。请选择交易日后点击「拉取并对比」。</div>
+      <div v-if="!hasCurve" class="empty-hint">暂无曲线。请选择交易日后点击「拉取并对比」（今天及以后会自动出预测）。</div>
     </el-card>
 
     <el-card shadow="never" class="panel" style="margin-top: 12px">
@@ -133,8 +127,10 @@ import { SHANXI_CITY_NAMES } from '@/api/vpp/weather'
 const cityNames = SHANXI_CITY_NAMES
 const SLOTS = 96
 
-function todayStr() {
+/** offset=0 今天；-1 为今天的 D-1（实际电价默认日） */
+function dayStr(offset = 0) {
   const d = new Date()
+  d.setDate(d.getDate() + offset)
   const p = n => String(n).padStart(2, '0')
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
 }
@@ -145,13 +141,20 @@ function slotLabel(slot) {
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`
 }
 
-const tradeDate = ref(todayStr())
+/** 今天及以后：尚无实际，仅预测 */
+function isForecastOnlyDate(d) {
+  if (!d) return false
+  return String(d).substring(0, 10) > dayStr(-1)
+}
+
+const tradeDate = ref(dayStr(-1))
 const city = ref('太原')
 const loading = ref(false)
 const refreshing = ref(false)
 const reviewing = ref(false)
 const forecast = ref([])
 const actual = ref([])
+const forecastOnly = ref(false)
 const compare = ref({})
 const dayStat = ref({})
 const zone = ref('SX-SPOT')
@@ -171,6 +174,7 @@ function chatSessionKey() {
 }
 
 const statusText = computed(() => {
+  if (forecastOnly.value) return '仅预测'
   const s = compare.value?.statusCode || compare.value?.status
   if (s === 'OK') return '完整'
   if (s === 'PARTIAL') return '部分'
@@ -188,13 +192,15 @@ const hasCurve = computed(() => forecast.value.length > 0 || actual.value.length
 
 const tableRows = computed(() => {
   const fMap = Object.fromEntries(forecast.value.map(r => [Number(r.hour ?? r.slot), r]))
-  const aMap = Object.fromEntries(actual.value.map(r => [Number(r.hour ?? r.slot), r]))
+  const aMap = forecastOnly.value
+    ? {}
+    : Object.fromEntries(actual.value.map(r => [Number(r.hour ?? r.slot), r]))
   const rows = []
   for (let h = 0; h < SLOTS; h++) {
     const f = fMap[h]
     const a = aMap[h]
     const fv = f?.priceCny
-    const av = a?.priceCny
+    const av = forecastOnly.value ? null : a?.priceCny
     let err = '-'
     if (fv != null && av != null) err = (Number(fv) - Number(av)).toFixed(2)
     rows.push({
@@ -223,11 +229,20 @@ function renderChart() {
   const fMap = Object.fromEntries(forecast.value.map(r => [Number(r.hour ?? r.slot), Number(r.priceCny)]))
   const aMap = Object.fromEntries(actual.value.map(r => [Number(r.hour ?? r.slot), Number(r.priceCny)]))
   const fData = labels.map((_, i) => (fMap[i] != null && !Number.isNaN(fMap[i]) ? fMap[i] : null))
-  const aData = labels.map((_, i) => (aMap[i] != null && !Number.isNaN(aMap[i]) ? aMap[i] : null))
+  const aData = forecastOnly.value
+    ? labels.map(() => null)
+    : labels.map((_, i) => (aMap[i] != null && !Number.isNaN(aMap[i]) ? aMap[i] : null))
+  const legend = forecastOnly.value ? ['预测'] : ['预测', '实际']
+  const series = [
+    { name: '预测', type: 'line', data: fData, smooth: true, showSymbol: false, connectNulls: false, itemStyle: { color: '#5ec8f0' } }
+  ]
+  if (!forecastOnly.value) {
+    series.push({ name: '实际', type: 'line', data: aData, smooth: true, showSymbol: false, connectNulls: false, itemStyle: { color: '#d4a84b' } })
+  }
   chart.setOption({
     backgroundColor: 'transparent',
     tooltip: { trigger: 'axis' },
-    legend: { data: ['预测', '实际'], textStyle: { color: '#8fb7e6' } },
+    legend: { data: legend, textStyle: { color: '#8fb7e6' } },
     grid: { left: 52, right: 24, top: 40, bottom: 36 },
     dataZoom: [
       { type: 'inside', start: 0, end: 100 },
@@ -250,28 +265,29 @@ function renderChart() {
       axisLabel: { color: '#8fb7e6' },
       splitLine: { lineStyle: { color: 'rgba(58,160,216,.12)' } }
     },
-    series: [
-      { name: '预测', type: 'line', data: fData, smooth: true, showSymbol: false, connectNulls: false, itemStyle: { color: '#5ec8f0' } },
-      { name: '实际', type: 'line', data: aData, smooth: true, showSymbol: false, connectNulls: false, itemStyle: { color: '#d4a84b' } }
-    ]
+    series
   }, true)
 }
 
 function applyPayload(d) {
+  const only = d.forecastOnly === true || isForecastOnlyDate(d.tradeDate || tradeDate.value)
+  forecastOnly.value = only
   forecast.value = d.forecast || []
-  actual.value = d.actual || []
+  actual.value = only ? [] : (d.actual || [])
   const c = d.compare || {}
-  compare.value = {
-    statusCode: c.statusCode || d.status || c.status,
-    mae: c.mae != null ? c.mae : d.mae,
-    mape: c.mape != null ? c.mape : d.mape,
-    rmse: c.rmse != null ? c.rmse : d.rmse,
-    peakHourErr: c.peakHourErr != null ? c.peakHourErr : d.peakHourErr,
-    sampleHours: c.sampleHours != null ? c.sampleHours : d.sampleHours
-  }
+  compare.value = only
+    ? { statusCode: 'FORECAST_ONLY', mae: null, mape: null, rmse: null, peakHourErr: null, sampleHours: 0 }
+    : {
+      statusCode: c.statusCode || d.status || c.status,
+      mae: c.mae != null ? c.mae : d.mae,
+      mape: c.mape != null ? c.mape : d.mape,
+      rmse: c.rmse != null ? c.rmse : d.rmse,
+      peakHourErr: c.peakHourErr != null ? c.peakHourErr : d.peakHourErr,
+      sampleHours: c.sampleHours != null ? c.sampleHours : d.sampleHours
+    }
   dayStat.value = d.dayStat || {}
   zone.value = d.zone || 'SX-SPOT'
-  marketLabel.value = d.marketLabel || '山西现货 96 点'
+  marketLabel.value = d.marketLabel || (only ? '仅预测' : '山西现货 96 点')
   disclaimer.value = d.disclaimer || ''
   aiReview.value = d.aiReview || c.aiReview || ''
   if (d.city) city.value = d.city
@@ -367,8 +383,11 @@ async function doRefresh() {
     if (!res.data?.actualError && !res.data?.forecastError) {
       const fc = (res.data?.forecast || []).length
       const ac = (res.data?.actual || []).length
+      const only = res.data?.forecastOnly === true || forecastOnly.value
       if (fc > 0 && fc < SLOTS) {
         ElMessage.warning(`预测仅 ${fc}/96 点，请再点一次「拉取并对比」刷新曲线`)
+      } else if (only) {
+        ElMessage.success(`已更新预测（${fc} 点）；今天及以后无实际，仅展示预测`)
       } else if (res.data?.aiSkipped) {
         ElMessage.warning('对比已更新；DeepSeek 未配置，误差判断为占位说明')
       } else if (res.data?.aiReview) {

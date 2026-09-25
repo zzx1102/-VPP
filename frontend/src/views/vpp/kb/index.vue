@@ -3,7 +3,7 @@
   <div class="app-container vpp-page">
     <div class="page-hero">
       <div>
-        <h3>调控与电价知识库</h3>
+        <h3>知识库</h3>
         <p>沉淀两类知识：① 设备侧调控经验（空调/储能/充电等）；② 电价预测误差判断与复盘（来自预测对比对话确认）。供服务助手与规则建议检索。</p>
       </div>
     </div>

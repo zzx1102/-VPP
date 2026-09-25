@@ -71,20 +71,22 @@ public class VppLoadServiceImpl implements IVppLoadService
         {
             base = new BigDecimal("0.80");
         }
+        String type = normalizeResourceType(meter.getResourceType());
+        String source = "SIM_" + type;
 
         loadPointMapper.deleteByMeterDate(meterId, day);
-        Random random = new Random(meterId * 31L + (day != null ? day.getTime() / 86400000L : 0));
+        Random random = new Random(meterId * 31L + (day != null ? day.getTime() / 86400000L : 0) + type.hashCode());
         List<VppLoadPoint> list = new ArrayList<>(96);
         for (int i = 0; i < 96; i++)
         {
             double hour = i / 4.0;
-            double shape = 0.55
-                + 0.18 * Math.sin((hour - 6) / 24.0 * Math.PI * 2)
-                + 0.22 * Math.exp(-Math.pow((hour - 19.5) / 3.2, 2))
-                + 0.10 * Math.exp(-Math.pow((hour - 11.0) / 2.5, 2));
+            double shape = shapeByResourceType(type, hour);
             double noise = 0.92 + random.nextDouble() * 0.16;
-            BigDecimal actual = base.multiply(BigDecimal.valueOf(shape * noise)).setScale(3, RoundingMode.HALF_UP);
-            BigDecimal baseline = actual.multiply(new BigDecimal("1.05")).setScale(3, RoundingMode.HALF_UP);
+            BigDecimal actual = base.multiply(BigDecimal.valueOf(Math.max(0.02, shape) * noise))
+                .setScale(3, RoundingMode.HALF_UP);
+            // 基线略高于实际（预测偏保守）；电源略低于实际，体现预报偏差
+            BigDecimal baselineFactor = "PV".equals(type) ? new BigDecimal("0.95") : new BigDecimal("1.05");
+            BigDecimal baseline = actual.multiply(baselineFactor).setScale(3, RoundingMode.HALF_UP);
 
             VppLoadPoint p = new VppLoadPoint();
             p.setMeterId(meterId);
@@ -93,7 +95,7 @@ public class VppLoadServiceImpl implements IVppLoadService
             p.setBaselineMw(baseline);
             p.setActualMw(actual);
             p.setActualAfterMw(actual);
-            p.setSource("SIM");
+            p.setSource(source);
             list.add(p);
         }
         return loadPointMapper.batchInsert(list);
@@ -108,12 +110,72 @@ public class VppLoadServiceImpl implements IVppLoadService
             return 0;
         }
         Date day = toSqlDate(tradeDate);
-        int cnt = loadPointMapper.countByMeterDate(meterId, day);
-        if (cnt > 0)
+        VppMeter meter = meterMapper.selectVppMeterById(meterId);
+        if (meter == null)
         {
             return 0;
         }
+        String expected = "SIM_" + normalizeResourceType(meter.getResourceType());
+        int cnt = loadPointMapper.countByMeterDate(meterId, day);
+        if (cnt >= 96)
+        {
+            List<VppLoadPoint> existing = loadPointMapper.selectDaily(meterId, day);
+            if (existing != null && !existing.isEmpty())
+            {
+                String src = existing.get(0).getSource();
+                if (expected.equals(src))
+                {
+                    return 0;
+                }
+            }
+        }
         return generateSimLoad(meterId, day);
+    }
+
+    /** 按资源类型生成日内形状：负荷晚峰、光伏午峰、储能充放、聚合晚峰充电。 */
+    private static double shapeByResourceType(String type, double hour)
+    {
+        if ("PV".equals(type))
+        {
+            // 电源：日照曲线，夜间接近 0，午间高峰
+            double sun = Math.exp(-Math.pow((hour - 12.5) / 3.4, 2));
+            return hour < 5.5 || hour > 19.5 ? 0.03 : Math.max(0.05, sun);
+        }
+        if ("STORAGE".equals(type))
+        {
+            // 储能：午间充电功率偏低谷、晚高峰放电出力（正功率表示外送/放电）
+            double charge = 0.35 * Math.exp(-Math.pow((hour - 11.0) / 2.2, 2));
+            double discharge = 0.85 * Math.exp(-Math.pow((hour - 19.5) / 2.0, 2));
+            double idle = 0.12;
+            return idle + discharge + charge * 0.25;
+        }
+        if ("CHARGE".equals(type))
+        {
+            // 聚合/充电：傍晚充电高峰 + 白天平台
+            return 0.28
+                + 0.12 * Math.sin((hour - 8) / 24.0 * Math.PI * 2)
+                + 0.55 * Math.exp(-Math.pow((hour - 20.0) / 2.8, 2))
+                + 0.18 * Math.exp(-Math.pow((hour - 12.5) / 3.0, 2));
+        }
+        // LOAD 默认：早晚双峰负荷
+        return 0.55
+            + 0.18 * Math.sin((hour - 6) / 24.0 * Math.PI * 2)
+            + 0.22 * Math.exp(-Math.pow((hour - 19.5) / 3.2, 2))
+            + 0.10 * Math.exp(-Math.pow((hour - 11.0) / 2.5, 2));
+    }
+
+    private static String normalizeResourceType(String resourceType)
+    {
+        if (resourceType == null || resourceType.isEmpty())
+        {
+            return "LOAD";
+        }
+        String t = resourceType.trim().toUpperCase();
+        if ("PV".equals(t) || "STORAGE".equals(t) || "CHARGE".equals(t) || "LOAD".equals(t))
+        {
+            return t;
+        }
+        return "LOAD";
     }
 
     /** 归一化为本地日历日的 java.sql.Date，避免 Timestamp/时区偏移 */

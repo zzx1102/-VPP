@@ -121,7 +121,7 @@ SELECT * FROM (
 -- menus
 INSERT INTO sys_menu VALUES('2700', '智能调控', '0', '7', 'ai', null, '', '', 1, 0, 'M', '0', '0', '', 'education', 'admin', sysdate(), '', null, '知识库、服务助手与规则建议')
 ON DUPLICATE KEY UPDATE menu_name=VALUES(menu_name), path=VALUES(path), remark=VALUES(remark);
-INSERT INTO sys_menu VALUES('2701', '调控与电价知识库', '2700', '2', 'kb', 'vpp/kb/index', '', '', 1, 0, 'C', '0', '0', 'vpp:kb:list', 'documentation', 'admin', sysdate(), '', null, '设备调控 + 电价误差知识条目')
+INSERT INTO sys_menu VALUES('2701', '知识库', '2700', '2', 'kb', 'vpp/kb/index', '', '', 1, 0, 'C', '0', '0', 'vpp:kb:list', 'documentation', 'admin', sysdate(), '', null, '设备调控 + 电价误差知识条目')
 ON DUPLICATE KEY UPDATE menu_name=VALUES(menu_name), component=VALUES(component), perms=VALUES(perms), order_num=VALUES(order_num), remark=VALUES(remark);
 INSERT INTO sys_menu VALUES('2702', '调控规则建议', '2700', '3', 'advice', 'vpp/kb/advice', '', '', 1, 0, 'C', '0', '0', 'vpp:kb:advice', 'guide', 'admin', sysdate(), '', null, '规则引擎按需求生成参数建议')
 ON DUPLICATE KEY UPDATE menu_name=VALUES(menu_name), component=VALUES(component), perms=VALUES(perms), order_num=VALUES(order_num), remark=VALUES(remark);

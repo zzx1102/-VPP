@@ -243,7 +243,7 @@ const resourceOptions = [
   { label: '负荷资源', value: 'LOAD' },
   { label: '电源资源', value: 'PV' },
   { label: '储能资源', value: 'STORAGE' },
-  { label: '复合聚合', value: 'CHARGE' }
+  { label: '聚合资源', value: 'CHARGE' }
 ]
 const allSubtypes = [
   { value: 'AC_CENTRAL', label: '中央空调', types: ['LOAD'] },
