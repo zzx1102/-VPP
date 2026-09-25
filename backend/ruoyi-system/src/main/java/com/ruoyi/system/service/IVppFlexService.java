@@ -5,6 +5,7 @@ import java.util.Date;
 import java.util.List;
 import java.util.Map;
 import com.ruoyi.system.domain.VppFlexDeclaration;
+import com.ruoyi.system.domain.VppFlexItem;
 
 public interface IVppFlexService
 {
@@ -16,7 +17,17 @@ public interface IVppFlexService
 
     int submit(Long declarationId, String username);
 
+    /**
+     * 已提交申报撤回为草稿：仅交易日 D-1 及更早（今天 &lt; 交易日）允许。
+     */
+    int withdraw(Long declarationId, String username);
+
     int remove(Long declarationId);
+
+    /**
+     * 已提交申报 96 点上下调明细；无提交或已撤回返回空列表。
+     */
+    List<VppFlexItem> selectSubmittedItems(Long meterId, Date tradeDate);
 
     /**
      * 已提交申报各点下调能力；无提交返回空 Map。

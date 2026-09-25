@@ -18,6 +18,7 @@ import com.ruoyi.common.core.page.TableDataInfo;
 import com.ruoyi.common.enums.BusinessType;
 import com.ruoyi.system.domain.VppControlExecution;
 import com.ruoyi.system.domain.VppControlPlan;
+import com.ruoyi.system.domain.VppControlPlanItem;
 import com.ruoyi.system.service.IVppControlService;
 
 /**
@@ -54,6 +55,14 @@ public class VppControlController extends BaseController
     {
         plan.setCreateBy(getUsername());
         return toAjax(controlService.createPlan(plan));
+    }
+
+    @PreAuthorize("@ss.hasPermi('vpp:plan:list')")
+    @Log(title = "VPP Control Plan Items", businessType = BusinessType.UPDATE)
+    @PutMapping("/plan/{planId}/items")
+    public AjaxResult updatePlanItems(@PathVariable Long planId, @RequestBody List<VppControlPlanItem> items)
+    {
+        return toAjax(controlService.updatePlanItemTargets(planId, items, getUsername()));
     }
 
     @PreAuthorize("@ss.hasPermi('vpp:plan:list')")

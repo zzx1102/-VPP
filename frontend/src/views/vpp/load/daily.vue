@@ -30,14 +30,6 @@
       </el-form-item>
     </el-form>
 
-    <el-alert
-      :title="effectHint"
-      :type="stats.hasControl ? 'success' : 'info'"
-      show-icon
-      :closable="false"
-      style="margin-bottom: 12px"
-    />
-
     <div class="kpi-row" v-if="stats.ready">
       <div class="kpi">
         <div class="kpi-label">{{ labels.kpiActual }}</div>
@@ -220,23 +212,6 @@ const stats = computed(() => {
 })
 
 const hasFlex = computed(() => (flexItems.value || []).length > 0)
-
-const effectHint = computed(() => {
-  const isToday = query.tradeDate === todayStr()
-  const typeName = currentTypeLabel.value
-  const flexHint = hasFlex.value
-    ? `曲线已叠加申报「${FLEX_UP} / ${FLEX_DOWN}」` +
-      (flexStatus.value === 'SUBMITTED' ? '（已提交）' : flexStatus.value === 'DRAFT' ? '（草稿）' : '') + '。'
-    : '该户号当日暂无可调能力申报，仅展示负荷曲线。'
-  if (stats.value.hasControl) {
-    return (isToday ? '当天实测已截断至当前时刻。' : '') +
-      `【${typeName}】已检测到调控效果：${labels.value.controlHint}。` + flexHint
-  }
-  if (isToday) {
-    return `【${typeName}】交易日为今天：基线全天；实际/调控后仅到当前时刻。页面自动刷新可逐步补点。` + flexHint
-  }
-  return `【${typeName}】无数据时自动按该资源类型生成 SIM 曲线；完成「调控计划 → 模拟下发」后可看调控效果。` + flexHint
-})
 
 function fmt(n) {
   if (n == null || Number.isNaN(n)) return '-'

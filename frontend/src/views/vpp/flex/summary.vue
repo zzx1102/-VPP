@@ -1,10 +1,10 @@
 <template>
-<!-- VPP-MODULE: 申报汇总：列表查看、提交草稿、删除 -->
+<!-- VPP-MODULE: 申报汇总：列表查看、提交草稿、D-1 撤回、删除 -->
   <div class="app-container vpp-page">
     <div class="page-hero">
       <div>
         <h3>申报汇总</h3>
-        <p>查看可调能力申报列表，支持提交草稿与删除。</p>
+        <p>查看可调能力申报列表；草稿可提交/删除，已提交在交易日 D-1 及更早可撤回为草稿。</p>
       </div>
     </div>
 
@@ -45,7 +45,7 @@
           <el-tag v-else>{{ scope.row.status }}</el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="180" align="center" fixed="right">
+      <el-table-column label="操作" width="200" align="center" fixed="right">
         <template #default="scope">
           <el-button
             v-if="scope.row.status === 'DRAFT'"
@@ -59,6 +59,12 @@
             type="danger"
             @click="handleDelete(scope.row)"
           >删除</el-button>
+          <el-button
+            v-if="canWithdraw(scope.row)"
+            link
+            type="warning"
+            @click="handleWithdraw(scope.row)"
+          >撤回</el-button>
         </template>
       </el-table-column>
     </el-table>
@@ -72,10 +78,9 @@
   </div>
 </template>
 
-
-/** 申报汇总：列表查看、提交草稿、删除 */
+/** 申报汇总：列表查看、提交草稿、D-1 撤回、删除 */
 <script setup name="VppFlexSummary">
-import { listFlex, submitFlex, delFlex } from '@/api/vpp/flex'
+import { listFlex, submitFlex, withdrawFlex, delFlex } from '@/api/vpp/flex'
 import { listMeter } from '@/api/vpp/meter'
 
 const { proxy } = getCurrentInstance()
@@ -98,6 +103,21 @@ function meterLabel(m) {
 function formatDate(v) {
   if (!v) return '-'
   return typeof v === 'string' ? v.substring(0, 10) : v
+}
+
+/** 今天（本地日历日）YYYY-MM-DD */
+function todayStr() {
+  const d = new Date()
+  const p = n => String(n).padStart(2, '0')
+  return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate())
+}
+
+/** 已提交且今天早于交易日（D-1 及更早）可撤回 */
+function canWithdraw(row) {
+  if (!row || row.status !== 'SUBMITTED') return false
+  const day = formatDate(row.tradeDate)
+  if (!day || day === '-') return false
+  return day > todayStr()
 }
 
 function loadMeters() {
@@ -127,6 +147,19 @@ function resetQuery() {
 function handleSubmit(row) {
   proxy.$modal.confirm('确认提交该申报？').then(() => submitFlex(row.declarationId)).then(() => {
     proxy.$modal.msgSuccess('提交成功')
+    getList()
+  }).catch(() => {})
+}
+
+function handleWithdraw(row) {
+  if (!canWithdraw(row)) {
+    proxy.$modal.msgWarning('仅交易日 D-1 及更早可撤回')
+    return
+  }
+  proxy.$modal.confirm('确认撤回该已提交申报？撤回后将变为草稿，可再编辑提交。').then(() =>
+    withdrawFlex(row.declarationId)
+  ).then(() => {
+    proxy.$modal.msgSuccess('已撤回为草稿')
     getList()
   }).catch(() => {})
 }

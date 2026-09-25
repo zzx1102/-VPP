@@ -38,7 +38,7 @@
         <where>
             <if test="meterId != null">and d.meter_id = #{meterId}</if>
             <if test="status != null and status != ''">and d.status = #{status}</if>
-            <if test="tradeDate != null">and d.trade_date = #{tradeDate}</if>
+            <if test="tradeDate != null">and d.trade_date = date(#{tradeDate})</if>
             <if test="params.beginTradeDate != null and params.beginTradeDate != ''">and d.trade_date &gt;= #{params.beginTradeDate}</if>
             <if test="params.endTradeDate != null and params.endTradeDate != ''">and d.trade_date &lt;= #{params.endTradeDate}</if>
         </where>

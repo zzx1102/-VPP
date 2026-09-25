@@ -13,6 +13,10 @@ export function addPlan(data) {
   return request({ url: '/vpp/control/plan', method: 'post', data })
 }
 
+export function updatePlanItems(planId, items) {
+  return request({ url: '/vpp/control/plan/' + planId + '/items', method: 'put', data: items })
+}
+
 export function dispatchPlan(id) {
   return request({ url: '/vpp/control/plan/dispatch/' + id, method: 'put' })
 }

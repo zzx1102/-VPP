@@ -115,7 +115,7 @@ public class VppDeepSeekClient
             {
                 throw new ServiceException("DeepSeek 未返回内容");
             }
-            return content.trim();
+            return stripMarkdownNoise(content.trim());
         }
         catch (ServiceException e)
         {
@@ -125,6 +125,25 @@ public class VppDeepSeekClient
         {
             throw new ServiceException("DeepSeek 请求异常: " + e.getMessage());
         }
+    }
+
+    /**
+     * 去掉模型常夹带的 Markdown 标记（界面按纯文本展示，** 会原样露出）。
+     */
+    public static String stripMarkdownNoise(String text)
+    {
+        if (StringUtils.isEmpty(text))
+        {
+            return text;
+        }
+        String s = text;
+        // **bold** / __bold__
+        s = s.replace("**", "").replace("__", "");
+        // 行首标题 #
+        s = s.replaceAll("(?m)^#{1,6}\\s*", "");
+        // 残留的成对单星号加粗/斜体：*文字*
+        s = s.replaceAll("(?<!\\*)\\*([^*\\n]+)\\*(?!\\*)", "$1");
+        return s.trim();
     }
 
     /** Extract first JSON object from model text */

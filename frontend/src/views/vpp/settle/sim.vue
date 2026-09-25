@@ -25,14 +25,6 @@
       </el-form-item>
     </el-form>
 
-    <el-alert
-      title="生成后可在「结算台账」按交易日检索明细；同一计划重复生成会按业务规则覆盖或追加。"
-      type="info"
-      show-icon
-      :closable="false"
-      style="margin-bottom: 12px"
-    />
-
     <el-table v-loading="loading" :data="previewList" class="data-table">
       <el-table-column label="交易日" prop="tradeDate" width="120" align="center">
         <template #default="scope">{{ formatDate(scope.row.tradeDate) }}</template>

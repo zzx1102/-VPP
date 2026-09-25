@@ -420,7 +420,7 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
         else
         {
             out.put("aiSkipped", true);
-            out.put("aiReview", "交易日为今天或未来，尚无实际电价闭环，仅展示预测曲线，跳过误差复盘。");
+            out.put("aiReview", "交易日为今天或未来，尚无实际电价闭环，仅展示预测曲线，跳过调优误差复盘。");
         }
         // 带回完整曲线，避免前端 applyPayload 把 forecast/actual 清空导致「预测=-」时间对不上
         out.putAll(queryDay(d.format(DAY), c));
@@ -442,7 +442,7 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
             blocked.put("tradeDate", d.format(DAY));
             blocked.put("city", c);
             blocked.put("forecastOnly", true);
-            blocked.put("reply", "该交易日为今天或未来，尚无实际电价，无法做误差讨论与入库。请改选 D-1 及更早日期。");
+            blocked.put("reply", "该交易日为今天或未来，尚无实际电价，无法做调优误差讨论与入库。请改选 D-1 及更早日期。");
             blocked.put("role", "assistant");
             blocked.put("kbSaved", false);
             return blocked;
@@ -469,12 +469,12 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
         StringBuilder sys = new StringBuilder();
         sys.append("你是虚拟电厂业务助手，熟悉山西电力现货与气象-电价对比。");
         sys.append("用简洁中文回答，基于下方已给数据讨论，不要编造未提供的精确数值。");
-        sys.append("若用户给出误差原因或询问既有误差判断是否正确，请明确评价对错并给出修正要点。");
-        sys.append("若用户表示「分析没问题/可以入库」，请简短确认已记录，并说明将写入调控与电价知识库的电价类条目。\n");
+        sys.append("若用户给出调优误差原因或询问既有调优误差判断是否正确，请明确评价对错并给出修正要点。");
+        sys.append("若用户表示「误差调优/分析没问题/可以入库」，请简短确认已记录，并说明将写入调控与电价知识库的电价类条目。\n");
         sys.append(buildReviewPrompt(d, c, stat, cmp));
         if (cmpRow != null && StringUtils.isNotEmpty(cmpRow.getAiReview()))
         {
-            sys.append("\n已有误差判断/复盘摘要：\n").append(cmpRow.getAiReview());
+            sys.append("\n已有调优误差判断/复盘摘要：\n").append(cmpRow.getAiReview());
         }
 
         List<Map<String, String>> turns = new ArrayList<>();
@@ -508,7 +508,7 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
         out.put("reply", reply);
         out.put("role", "assistant");
 
-        // 用户确认「分析没问题」→ 直接把当日误差判断写入电价知识；讨论原因对错则提炼后写入
+        // 用户确认「分析没问题」→ 直接把当日调优误差判断写入电价知识；讨论原因对错则提炼后写入
         if (looksLikeConfirmAnalysisOk(message.trim()))
         {
             Map<String, Object> kbResult = saveAiReviewToKb(d, c, cmpRow, message.trim(), reply);
@@ -575,8 +575,8 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
         out.put("disclaimer",
             "实际曲线最多取到今天的 D-1；今天及以后只展示预测。"
                 + "实际基于山西交易平台公开日度指标（日均价/最高/最低 + 季节/新能源出力宏观）生成96点模拟现货；"
-                + "预测为气象规则模型；D-1 及更早日「拉取并对比」会生成误差判断；"
-                + "对话中说「分析没问题」或确认原因对错后，会写入调控与电价知识库（电价类）。");
+                + "预测为气象规则模型；D-1 及更早日「拉取并对比」会生成调优误差判断；"
+                + "对话中点「误差调优」或说「分析没问题」确认后，会写入调控与电价知识库（电价类）。");
         out.put("aiReview", cmp != null ? cmp.getAiReview() : (forecastOnly
             ? "交易日为今天或未来，尚无实际电价，仅展示预测曲线。" : null));
         List<VppPriceCompareDay> recent = priceMapper.selectCompareRecent(c, 14);
@@ -637,7 +637,7 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
     }
 
     /**
-     * 生成并落库误差判断（写入 vpp_price_compare_day.ai_review）。
+     * 生成并落库调优误差判断（写入 vpp_price_compare_day.ai_review）。
      * DeepSeek 未配置时写入占位说明，不阻断拉取对比。
      */
     private Map<String, Object> generateAndPersistErrorJudgment(LocalDate d, String c,
@@ -647,12 +647,12 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
         String review;
         if (!deepSeekClient.isReady())
         {
-            review = "DeepSeek 未配置（vpp.deepseek.api-key），跳过误差判断。日统计：均价 "
+            review = "DeepSeek 未配置（vpp.deepseek.api-key），跳过调优误差判断。日统计：均价 "
                 + stat.getAvgPrice() + " / 最高 " + stat.getMaxPrice() + " / 最低 " + stat.getMinPrice()
                 + "，季节 " + stat.getSeason() + "，新能源出力占比 "
                 + String.format("%.0f%%", stat.getRenewableShare() * 100)
                 + "；对比 MAE=" + cmp.get("mae") + "，MAPE=" + cmp.get("mape")
-                + "，峰时误差=" + cmp.get("peakHourErr") + "。";
+                + "，峰时调优误差=" + cmp.get("peakHourErr") + "。";
             out.put("aiSkipped", true);
         }
         else
@@ -660,9 +660,10 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
             try
             {
                 String system = "你是虚拟电厂业务助手，熟悉山西电力现货市场。"
-                    + "请用简洁中文给出当日「误差判断」：气象规则模型估测电价 vs 山西公开日统计生成的96点模拟实际曲线。"
-                    + "必须包含：1) 主要误差时段与幅度特征；2) 可能成因（气象/负荷/新能源/模型偏差等）；"
-                    + "3) 对调度的关注点。不要编造未给出的精确数值。";
+                    + "请用简洁中文给出当日「调优误差判断」：气象规则模型估测电价 vs 山西公开日统计生成的96点模拟实际曲线。"
+                    + "必须包含：1) 主要调优误差时段与幅度特征；2) 可能成因（气象/负荷/新能源/模型偏差等）；"
+                    + "3) 对调度的关注点。不要编造未给出的精确数值。"
+                    + "输出纯文本，禁止使用 Markdown（不要出现 **、__、# 标题、代码块）。";
                 String user = buildReviewPrompt(d, c, stat, cmp);
                 review = deepSeekClient.chat(system, user);
                 out.put("aiSkipped", false);
@@ -670,9 +671,9 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
             catch (Exception e)
             {
                 log.warn("generate error judgment failed: {}", e.getMessage());
-                review = "误差判断生成失败：" + e.getMessage()
+                review = "调优误差判断生成失败：" + e.getMessage()
                     + "。对比指标 MAE=" + cmp.get("mae") + "，MAPE=" + cmp.get("mape")
-                    + "，峰时误差=" + cmp.get("peakHourErr") + "。";
+                    + "，峰时调优误差=" + cmp.get("peakHourErr") + "。";
                 out.put("aiSkipped", true);
                 out.put("aiError", e.getMessage());
             }
@@ -688,9 +689,9 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
             row.setStatusCode("PARTIAL");
             row.setSampleHours(0);
         }
-        row.setAiReview(review);
+        row.setAiReview(VppDeepSeekClient.stripMarkdownNoise(review));
         priceMapper.upsertCompare(row);
-        out.put("aiReview", review);
+        out.put("aiReview", row.getAiReview());
         return out;
     }
 
@@ -703,7 +704,7 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
         }
         String m = message.trim();
         String[] keys = {
-            "没问题", "没有问题", "分析没问题", "分析正确", "可以存", "可以入库", "写入知识库",
+            "误差调优", "没问题", "没有问题", "分析没问题", "分析正确", "可以存", "可以入库", "写入知识库",
             "存入知识库", "同意", "确认正确", "判断正确", "说得对", "说的对", "没毛病",
             "ok", "OK", "可以了", "就这样"
         };
@@ -717,7 +718,7 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
         return false;
     }
 
-    /** 用户是否在讨论误差原因 / 判断对错 */
+    /** 用户是否在讨论调优误差原因 / 判断对错 */
     private static boolean looksLikeErrorJudgmentTalk(String message)
     {
         if (StringUtils.isEmpty(message))
@@ -726,7 +727,7 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
         }
         String m = message.toLowerCase();
         String[] keys = {
-            "误差", "偏差", "原因", "判断", "正确", "不对", "错误", "为何", "为什么",
+            "误差", "调优误差", "偏差", "原因", "判断", "正确", "不对", "错误", "为何", "为什么",
             "因为", "复盘", "偏高", "偏低", "高峰", "低谷", "成因", "对不对", "是否正确"
         };
         for (String k : keys)
@@ -740,7 +741,7 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
     }
 
     /**
-     * 用户确认分析没问题：直接把当日误差判断写入「电价」类知识条目。
+     * 用户确认分析没问题：直接把当日调优误差判断写入「电价」类知识条目。
      */
     private Map<String, Object> saveAiReviewToKb(LocalDate d, String city, VppPriceCompareDay cmpRow,
         String userMessage, String assistantReply)
@@ -753,16 +754,16 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
             if (StringUtils.isEmpty(review))
             {
                 out.put("kbSkipped", true);
-                out.put("kbError", "尚无误差判断，请先「拉取并对比」或「AI 复盘」");
+                out.put("kbError", "尚无调优误差判断，请先「拉取并对比」或「AI 复盘」");
                 return out;
             }
-            String title = "电价误差判断 · " + d.format(DAY) + " · " + city;
+            String title = "电价调优误差判断 · " + d.format(DAY) + " · " + city;
             if (title.length() > 100) title = title.substring(0, 100);
-            String summary = "用户确认当日误差判断无误，沉淀为电价知识";
+            String summary = "用户确认当日调优误差判断无误，沉淀为电价知识";
             if (cmpRow.getMae() != null)
             {
                 summary = "MAE=" + cmpRow.getMae() + "，MAPE=" + cmpRow.getMape()
-                    + "，峰时误差=" + cmpRow.getPeakHourErr() + "（用户确认分析无误）";
+                    + "，峰时调优误差=" + cmpRow.getPeakHourErr() + "（用户确认分析无误）";
             }
             if (summary.length() > 255) summary = summary.substring(0, 255);
 
@@ -773,7 +774,7 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
             {
                 body.append("【助手】").append(assistantReply).append('\n');
             }
-            body.append("【误差判断】\n").append(review);
+            body.append("【调优误差判断】\n").append(review);
 
             VppKbArticle article = buildPriceKbArticle(title, summary, body.toString(), d, city, "PEAK_DOWN");
             kbService.insert(article);
@@ -792,7 +793,7 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
     }
 
     /**
-     * 从对话提炼误差原因判断，写入电价知识。失败时仅记录日志，不打断对话。
+     * 从对话提炼调优误差原因判断，写入电价知识。失败时仅记录日志，不打断对话。
      */
     private Map<String, Object> trySaveErrorJudgmentToKb(LocalDate d, String city, ShanxiDayStat stat,
         VppPriceCompareDay cmpRow, String userMessage, String assistantReply)
@@ -801,12 +802,12 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
         out.put("kbSaved", false);
         try
         {
-            String extractSys = "你是虚拟电厂知识库整理助手。根据用户对电价预测误差原因/判断对错的陈述，"
+            String extractSys = "你是虚拟电厂知识库整理助手。根据用户对电价预测调优误差原因/判断对错的陈述，"
                 + "以及助手评价，提炼一条可入库的电价知识。只输出一个 JSON 对象，不要其它文字。"
                 + "字段：save(boolean，确有可沉淀经验则为 true)、correct(boolean|null，用户判断是否正确)、"
                 + "title(string≤40字)、summary(string≤80字)、content(string，含原因、对错结论、调度建议)、"
                 + "scenario(PEAK_DOWN|VALLEY_UP|EMERGENCY)、keywords(逗号分隔)。"
-                + "若只是闲聊无关误差则 save=false。";
+                + "若只是闲聊无关调优误差则 save=false。";
             StringBuilder extractUser = new StringBuilder();
             extractUser.append("交易日=").append(d.format(DAY)).append(" 城市=").append(city).append('\n');
             if (stat != null)
@@ -819,10 +820,10 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
             {
                 extractUser.append("MAE=").append(cmpRow.getMae())
                     .append(" MAPE=").append(cmpRow.getMape())
-                    .append(" 峰时误差=").append(cmpRow.getPeakHourErr()).append('\n');
+                    .append(" 峰时调优误差=").append(cmpRow.getPeakHourErr()).append('\n');
                 if (StringUtils.isNotEmpty(cmpRow.getAiReview()))
                 {
-                    extractUser.append("既有误差判断：\n").append(cmpRow.getAiReview()).append('\n');
+                    extractUser.append("既有调优误差判断：\n").append(cmpRow.getAiReview()).append('\n');
                 }
             }
             extractUser.append("用户：").append(userMessage).append('\n');
@@ -858,11 +859,11 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
             String keywords = strVal(parsed.get("keywords"));
             if (StringUtils.isEmpty(keywords))
             {
-                keywords = "电价,误差,预测对比," + city;
+                keywords = "电价,调优误差,预测对比," + city;
             }
             else if (!keywords.contains("电价"))
             {
-                keywords = "电价,误差," + keywords;
+                keywords = "电价,调优误差," + keywords;
             }
 
             Boolean correct = null;
@@ -909,7 +910,7 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
         article.setTitle(title);
         article.setResourceType("PRICE");
         article.setScenario(StringUtils.isEmpty(scenario) ? "PEAK_DOWN" : scenario);
-        article.setKeywords("电价,误差,预测对比," + city);
+        article.setKeywords("电价,调优误差,预测对比," + city);
         article.setSummary(StringUtils.isEmpty(summary) ? title : summary);
         article.setContent(content);
         article.setActionCode("PRICE_ERR");
@@ -917,7 +918,7 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
         article.setPriority(40);
         article.setStatus("0");
         article.setCreateBy("deepseek");
-        article.setRemark("电价知识·预测对比误差判断");
+        article.setRemark("电价知识·预测对比调优误差判断");
         return article;
     }
 
@@ -939,7 +940,7 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
         sb.append("对比指标：MAE=").append(cmp.get("mae"))
             .append("，MAPE=").append(cmp.get("mape"))
             .append("，RMSE=").append(cmp.get("rmse"))
-            .append("，峰时误差=").append(cmp.get("peakHourErr"))
+            .append("，峰时调优误差=").append(cmp.get("peakHourErr"))
             .append("，有效样本=").append(cmp.get("sampleHours")).append("/96\n");
 
         Date day = toDate(d);
@@ -963,7 +964,7 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
                 .append(" 预测=").append(fMap.get(s))
                 .append(" 实际=").append(aMap.get(s)).append('\n');
         }
-        sb.append("请给出 200~400 字误差判断。");
+        sb.append("请给出 200~400 字调优误差判断。");
         return sb.toString();
     }
 

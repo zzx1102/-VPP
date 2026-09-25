@@ -6,6 +6,7 @@ import java.text.SimpleDateFormat;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
@@ -124,6 +125,25 @@ public class VppFlexServiceImpl implements IVppFlexService
 
     @Override
     @Transactional
+    public int withdraw(Long declarationId, String username)
+    {
+        VppFlexDeclaration decl = flexMapper.selectById(declarationId);
+        if (decl == null)
+        {
+            throw new ServiceException("申报不存在");
+        }
+        if (!"SUBMITTED".equals(decl.getStatus()))
+        {
+            throw new ServiceException("仅已提交的申报可以撤回");
+        }
+        assertWithdrawable(decl.getTradeDate());
+        decl.setStatus("DRAFT");
+        decl.setUpdateBy(username);
+        return flexMapper.updateDeclaration(decl);
+    }
+
+    @Override
+    @Transactional
     public int remove(Long declarationId)
     {
         VppFlexDeclaration decl = flexMapper.selectById(declarationId);
@@ -141,18 +161,21 @@ public class VppFlexServiceImpl implements IVppFlexService
     }
 
     @Override
+    public List<VppFlexItem> selectSubmittedItems(Long meterId, Date tradeDate)
+    {
+        if (meterId == null || tradeDate == null)
+        {
+            return Collections.emptyList();
+        }
+        List<VppFlexItem> items = flexMapper.selectSubmittedItemsByMeterDate(meterId, tradeDay(tradeDate));
+        return items != null ? items : Collections.emptyList();
+    }
+
+    @Override
     public Map<Integer, BigDecimal> selectSubmittedDownByPoint(Long meterId, Date tradeDate)
     {
         Map<Integer, BigDecimal> out = new HashMap<>();
-        if (meterId == null || tradeDate == null)
-        {
-            return out;
-        }
-        List<VppFlexItem> items = flexMapper.selectSubmittedItemsByMeterDate(meterId, tradeDay(tradeDate));
-        if (items == null)
-        {
-            return out;
-        }
+        List<VppFlexItem> items = selectSubmittedItems(meterId, tradeDate);
         for (VppFlexItem item : items)
         {
             if (item.getPointIndex() == null)
@@ -207,6 +230,23 @@ public class VppFlexServiceImpl implements IVppFlexService
         if (day.compareTo(today) < 0)
         {
             throw new ServiceException("今日之前的交易日不可修改或提交");
+        }
+    }
+
+    /**
+     * D-1 日内可撤回：今天必须严格早于交易日（交易日当天及之后不可撤）。
+     */
+    private void assertWithdrawable(Date tradeDate)
+    {
+        if (tradeDate == null)
+        {
+            throw new ServiceException("交易日不能为空");
+        }
+        String day = tradeDay(tradeDate);
+        String today = LocalDate.now(ZoneId.of("Asia/Shanghai")).toString();
+        if (day.compareTo(today) <= 0)
+        {
+            throw new ServiceException("仅交易日 D-1 及更早可撤回已提交申报（交易日当天及之后不可撤）");
         }
     }
 

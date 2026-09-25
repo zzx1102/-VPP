@@ -12,6 +12,7 @@
         <result property="successRate" column="success_rate"/>
         <result property="remark" column="remark"/>
         <result property="demandId" column="demand_id"/>
+        <result property="meterName" column="meter_name"/>
         <result property="createBy" column="create_by"/>
         <result property="createTime" column="create_time"/>
         <result property="updateBy" column="update_by"/>
@@ -43,18 +44,22 @@
     </resultMap>
 
     <select id="selectPlanList" parameterType="VppControlPlan" resultMap="PlanResult">
-        select plan_id, plan_no, plan_name, trade_date, direction, status, success_rate, remark, demand_id,
-               create_by, create_time, update_by, update_time
-        from vpp_control_plan
+        select p.plan_id, p.plan_no, p.plan_name, p.trade_date, p.direction, p.status, p.success_rate, p.remark, p.demand_id,
+               p.create_by, p.create_time, p.update_by, p.update_time,
+               (select group_concat(distinct m.meter_name order by m.meter_name separator '、')
+                  from vpp_control_plan_item i
+                  left join vpp_meter m on m.meter_id = i.meter_id
+                 where i.plan_id = p.plan_id) as meter_name
+        from vpp_control_plan p
         <where>
-            <if test="planNo != null and planNo != ''">and plan_no like concat('%', #{planNo}, '%')</if>
-            <if test="planName != null and planName != ''">and plan_name like concat('%', #{planName}, '%')</if>
-            <if test="status != null and status != ''">and status = #{status}</if>
-            <if test="demandId != null">and demand_id = #{demandId}</if>
-            <if test="params.beginTradeDate != null and params.beginTradeDate != ''">and trade_date &gt;= #{params.beginTradeDate}</if>
-            <if test="params.endTradeDate != null and params.endTradeDate != ''">and trade_date &lt;= #{params.endTradeDate}</if>
+            <if test="planNo != null and planNo != ''">and p.plan_no like concat('%', #{planNo}, '%')</if>
+            <if test="planName != null and planName != ''">and p.plan_name like concat('%', #{planName}, '%')</if>
+            <if test="status != null and status != ''">and p.status = #{status}</if>
+            <if test="demandId != null">and p.demand_id = #{demandId}</if>
+            <if test="params.beginTradeDate != null and params.beginTradeDate != ''">and p.trade_date &gt;= #{params.beginTradeDate}</if>
+            <if test="params.endTradeDate != null and params.endTradeDate != ''">and p.trade_date &lt;= #{params.endTradeDate}</if>
         </where>
-        order by plan_id desc
+        order by p.plan_id desc
     </select>
 
     <select id="selectPlanById" resultMap="PlanResult">
@@ -100,6 +105,12 @@
             (#{item.planId}, #{item.meterId}, #{item.pointIndex}, #{item.targetDownMw})
         </foreach>
     </insert>
+
+    <update id="updatePlanItemTarget">
+        update vpp_control_plan_item
+        set target_down_mw = #{targetDownMw}
+        where item_id = #{itemId}
+    </update>
 
     <insert id="batchInsertExecutions">
         insert into vpp_control_execution(plan_item_id, plan_id, meter_id, point_index, target_down_mw, exec_down_mw, result_tag, create_time)
