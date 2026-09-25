@@ -48,9 +48,6 @@
         <template #default="scope">{{ subtypeLabel(scope.row.deviceSubtype) }}</template>
       </el-table-column>
       <el-table-column label="台数" prop="deviceCount" width="70" align="center" />
-      <el-table-column label="控制方式" prop="controlMode" width="90" align="center">
-        <template #default="scope">{{ controlLabel(scope.row.controlMode) }}</template>
-      </el-table-column>
       <el-table-column label="设定值" width="100" align="center">
         <template #default="scope">
           <span v-if="scope.row.setpointDefault != null">{{ scope.row.setpointDefault }}℃</span>
@@ -130,18 +127,11 @@
             </el-form-item>
           </el-col>
           <el-col :span="12">
-            <el-form-item label="控制方式" prop="controlMode">
-              <el-select v-model="form.controlMode" style="width: 100%">
-                <el-option label="远程可控" value="REMOTE" />
-                <el-option label="现场手动" value="LOCAL" />
-                <el-option label="半自动" value="SEMI" />
-              </el-select>
+            <el-form-item label="安装位置">
+              <el-input v-model="form.locationNote" maxlength="100" placeholder="如：主楼3-5层办公区 / 地下室储能仓" />
             </el-form-item>
           </el-col>
         </el-row>
-        <el-form-item label="安装位置">
-          <el-input v-model="form.locationNote" maxlength="100" placeholder="如：主楼3-5层办公区 / 地下室储能仓" />
-        </el-form-item>
 
         <template v-if="form.resourceType === 'LOAD'">
           <el-row :gutter="12">
@@ -220,6 +210,7 @@ import { listMeter, getMeter, addMeter, updateMeter, delMeter } from '@/api/vpp/
 import { customerOptions as fetchCustomers } from '@/api/vpp/customer'
 import ExcelImportDialog from '@/components/ExcelImportDialog'
 const { proxy } = getCurrentInstance()
+const route = useRoute()
 const resourceOptions = [
   { label: '负荷资源', value: 'LOAD' },
   { label: '电源资源', value: 'PV' },
@@ -266,9 +257,6 @@ const subtypeOptions = computed(() => {
 
 function resourceLabel(v) { return resourceOptions.find(i => i.value === v)?.label || v }
 function subtypeLabel(v) { return allSubtypes.find(i => i.value === v)?.label || v || '-' }
-function controlLabel(v) {
-  return ({ REMOTE: '远程', LOCAL: '手动', SEMI: '半自动' })[v] || v || '-'
-}
 function getList() {
   loading.value = true
   listMeter(queryParams.value).then(res => { meterList.value = res.rows; total.value = res.total; loading.value = false })
@@ -321,7 +309,12 @@ function onResourceChange(v) {
   }
 }
 function handleQuery() { queryParams.value.pageNum = 1; getList() }
-function resetQuery() { proxy.resetForm('queryRef'); handleQuery() }
+function resetQuery() {
+  proxy.resetForm('queryRef')
+  const cid = route.query.customerId
+  if (cid) queryParams.value.customerId = Number(cid)
+  handleQuery()
+}
 function handleSelectionChange(selection) { ids.value = selection.map(i => i.meterId); multiple.value = !selection.length }
 function handleAdd() { reset(); open.value = true; title.value = '新增户号' }
 function handleUpdate(row) {
@@ -348,6 +341,14 @@ function handleExport() {
 function goDevices(row) {
   proxy.$router.push({ path: '/resource/device', query: { meterId: row.meterId } })
 }
+
+watch(() => route.query.customerId, (cid) => {
+  queryParams.value.customerId = cid ? Number(cid) : undefined
+  handleQuery()
+})
+
+const cid = route.query.customerId
+if (cid) queryParams.value.customerId = Number(cid)
 loadCustomers()
 getList()
 </script>

@@ -19,8 +19,8 @@ public interface IVppKbService
     /** 规则建议：按电网需求 + 知识库模板生成参数建议（KB-Rule）。 */
     Map<String, Object> adviseByDemand(Long demandId);
 
-    /** 服务助手：名词解释 + 运维指引 + 知识库检索（AI 定位）。 */
-    Map<String, Object> chat(String message);
+    /** 服务助手：按问题调用 DeepSeek 回答，并可沉淀到调控知识库。 */
+    Map<String, Object> chat(String message, String username);
 
     /** DeepSeek：根据用户描述起草调控方案（不落库）。 */
     Map<String, Object> draftScheme(String message);

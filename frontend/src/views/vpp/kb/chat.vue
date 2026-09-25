@@ -4,14 +4,14 @@
     <div class="page-hero">
       <div>
         <h3>服务助手</h3>
-        <p>可咨询系统用法；也可描述电网需求与商场资源情况，由 DeepSeek 起草调控方案，确认后写入方案库。</p>
+        <p>运维问答由 DeepSeek 按问题作答，可沉淀经验到调控知识库；也可描述电网需求与资源情况起草调控方案。</p>
       </div>
     </div>
 
     <el-alert
       :title="mode === 'scheme'
         ? '方案模式：说明电网削峰需求、商场/楼宇空调储能充电等情况，AI 生成分摊方案草稿，浏览后点确认入库。'
-        : '问答模式：名词解释、菜单指引、知识库检索。需要设备参数模板请用「调控规则建议」。'"
+        : '问答模式：按问题调用 DeepSeek 作答；有可复用经验时自动写入「调控与电价知识库」。设备参数模板请用「调控规则建议」。'"
       type="info"
       show-icon
       :closable="false"
@@ -44,6 +44,11 @@
                   <el-button size="small" @click="$router.push('/control/scheme')">打开方案库</el-button>
                 </div>
               </div>
+              <div v-if="m.kbSaved" class="kb-saved">
+                <el-tag type="success" size="small" effect="plain">已写入知识库</el-tag>
+                <span class="kb-title">{{ m.kbTitle || '' }}</span>
+                <el-button link type="primary" size="small" @click="$router.push('/ai/kb')">去查看</el-button>
+              </div>
               <div v-if="m.sources && m.sources.length" class="sources">
                 <span class="src-label">依据</span>
                 <el-tag
@@ -73,7 +78,7 @@
             show-word-limit
             :placeholder="mode === 'scheme'
               ? '例如：今晚 18-21 点电网要求下调 0.8MW；某商场中央空调可调温、地下车库充电桩可限功率，优先保餐饮与电梯……'
-              : '例如：什么是削峰？怎么新建调控需求？'"
+              : '例如：中央空调削峰时温度怎么调？储能参与下调要注意什么？'"
             @keydown.enter.exact.prevent="send"
           />
           <div class="composer-actions">
@@ -122,7 +127,7 @@ const modeOptions = [
 const messages = ref([
   {
     role: 'assistant',
-    text: '你好，我是虚拟电厂服务助手。\n· 运维问答：解释名词、指引菜单\n· 生成调控方案：描述电网需求与商场情况，我起草方案供你确认入库',
+    text: '你好，我是虚拟电厂服务助手。\n· 运维问答：DeepSeek 按问题作答，可沉淀到调控知识库\n· 生成调控方案：描述电网需求与商场情况，起草方案供你确认入库',
     sources: []
   }
 ])
@@ -130,10 +135,10 @@ const messages = ref([
 const quickAsks = [
   '什么是虚拟电厂？',
   '什么是削峰？',
+  '中央空调参与削峰时温度怎么调？',
+  '储能放电下调要注意 SOC 吗？',
+  '充电桩有序限功率怎么做？',
   '调峰和调频的核心区别是什么？',
-  '价格型和激励型需求响应有什么差异？',
-  '虚拟电厂市场申报要考虑哪些风险？',
-  '为什么可调容量会缩水？',
   '怎么新建调控需求？',
   '如何模拟下发？',
   '规则建议和 AI 有什么区别？',
@@ -164,7 +169,7 @@ function resetChat() {
   messages.value = [
     {
       role: 'assistant',
-      text: '已清空。可继续问答，或切换到「生成调控方案」描述场景。',
+      text: '已清空。可继续问答（将调用大模型，可写知识库），或切换到「生成调控方案」。',
       sources: []
     }
   ]
@@ -188,12 +193,27 @@ function send() {
   const req = mode.value === 'scheme' ? draftScheme(q) : chatAssistant(q)
   req.then(res => {
     const data = res.data || {}
+    let text = data.reply || '（无回复）'
+    if (data.kbSaved && data.kbTitle) {
+      text += '\n\n（已沉淀到知识库：' + data.kbTitle + '）'
+    } else if (data.note && mode.value === 'qa') {
+      // note 偏技术说明，不强制追加；有 kbError 时提示
+    }
+    if (data.kbError) {
+      text += '\n\n（知识库写入失败：' + data.kbError + '）'
+    }
     messages.value.push({
       role: 'assistant',
-      text: data.reply || '（无回复）',
+      text,
       sources: data.sources || [],
-      schemeDraft: data.schemeDraft ? { ...data.schemeDraft } : null
+      schemeDraft: data.schemeDraft ? { ...data.schemeDraft } : null,
+      kbSaved: !!data.kbSaved,
+      kbTitle: data.kbTitle || '',
+      kbArticleId: data.kbArticleId
     })
+    if (data.kbSaved) {
+      proxy.$modal.msgSuccess('已写入调控知识库：' + (data.kbTitle || ''))
+    }
   }).catch(err => {
     messages.value.push({
       role: 'assistant',
@@ -273,6 +293,17 @@ function confirmDraft(m, idx) {
   font-family: inherit;
   font-size: 13px;
   color: var(--vpp-text, #c8dced);
+}
+.kb-saved {
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.kb-title {
+  font-size: 12px;
+  color: var(--vpp-mint, #3cb889);
 }
 .scheme-card {
   margin-top: 10px;

@@ -30,8 +30,7 @@ import com.ruoyi.system.service.support.VppDeepSeekClient;
 import com.ruoyi.system.service.support.VppTermGlossary;
 
 /**
- * VPP-调控与电价知识库 + 服务助手问答 + 规则建议。
- * AI 定位为运维式服务助手（名词解释/菜单指引/知识检索），而非简单开关控制。
+ * VPP-调控与电价知识库 + 服务助手（DeepSeek 问答入库）+ 规则建议。
  */
 @Service
 public class VppKbServiceImpl implements IVppKbService
@@ -182,7 +181,7 @@ public class VppKbServiceImpl implements IVppKbService
     }
 
     @Override
-    public Map<String, Object> chat(String message)
+    public Map<String, Object> chat(String message, String username)
     {
         String q = message == null ? "" : message.trim();
         if (StringUtils.isEmpty(q))
@@ -194,7 +193,133 @@ public class VppKbServiceImpl implements IVppKbService
         List<Map<String, String>> terms = VppTermGlossary.matchTerms(q, 5);
         List<Map<String, Object>> kbHits = searchKb(q, 4);
 
-        // 「虚拟电厂」仅作背景主语时去掉，避免盖住真正问题（风险/区别/操作等）
+        // DeepSeek 未配置时回退本地检索，避免问答完全不可用
+        if (!deepSeekClient.isReady())
+        {
+            Map<String, Object> fallback = chatByLocalRetrieval(q, guides, terms, kbHits);
+            fallback.put("kbSaved", false);
+            fallback.put("deepSeekReady", false);
+            fallback.put("note", "DeepSeek 未配置，已用本地词表/知识库检索回答；配置 api-key 后将按问题调用大模型并写入知识库。");
+            return fallback;
+        }
+
+        StringBuilder ctx = new StringBuilder();
+        if (!guides.isEmpty())
+        {
+            ctx.append("【运维指引参考】\n");
+            for (Map<String, String> g : guides)
+            {
+                ctx.append("- ").append(g.get("title")).append("：").append(g.get("answer")).append('\n');
+            }
+        }
+        if (!terms.isEmpty())
+        {
+            ctx.append("【名词参考】\n");
+            int n = 0;
+            for (Map<String, String> t : terms)
+            {
+                if (++n > 4) break;
+                ctx.append("- ").append(t.get("name")).append("：").append(t.get("meaning")).append('\n');
+            }
+        }
+        if (!kbHits.isEmpty())
+        {
+            ctx.append("【已有知识库条目】\n");
+            for (Map<String, Object> k : kbHits)
+            {
+                ctx.append("- ").append(k.get("title")).append("：").append(k.get("summary")).append('\n');
+            }
+        }
+
+        String system = """
+            你是校园/商业综合体虚拟电厂（VPP）服务助手。根据用户问题作答，并可把可沉淀的调控经验整理成知识库条目。
+            只输出一个 JSON 对象（不要 Markdown 代码块），字段：
+            {
+              "reply": "给用户看的完整回答，中文，条理清晰，可含操作步骤",
+              "save": true或false,
+              "title": "入库标题，≤40字；save=false 可空",
+              "summary": "入库摘要，≤80字",
+              "content": "入库正文，含问题要点、结论、操作建议",
+              "resourceType": "LOAD|STORAGE|PV|CHARGE|PRICE|ALL 之一",
+              "scenario": "PEAK_DOWN|VALLEY_UP|EMERGENCY 之一",
+              "keywords": "逗号分隔关键词",
+              "actionCode": "如 AC_TEMP/ESS_DISCHARGE/QA_TIP/PRICE_ERR，可空",
+              "paramHint": "参数提示，可空"
+            }
+            规则：
+            1) reply 必须回答用户问题；可参考下方参考资料，勿编造本系统不存在的菜单。
+            2) 闲聊、寒暄、纯重复已有知识且无新经验 → save=false。
+            3) 有可复用的调控/运维/电价经验、名词深解、操作流程 → save=true，并填全入库字段。
+            4) resourceType：空调负荷相关 LOAD；储能 STORAGE；光伏/电源 PV；充电/复合 CHARGE；电价 PRICE；泛化 ALL。
+            """;
+
+        String user = "用户问题：\n" + q + "\n\n参考资料：\n"
+            + (ctx.length() == 0 ? "（暂无本地命中）\n" : ctx.toString());
+
+        String raw = deepSeekClient.chat(system, user);
+        Map<String, Object> parsed = deepSeekClient.parseJsonObject(raw);
+
+        String reply = strVal(parsed.get("reply"));
+        if (StringUtils.isEmpty(reply))
+        {
+            reply = raw;
+        }
+
+        List<Map<String, Object>> sources = new ArrayList<>();
+        Map<String, Object> aiSrc = new LinkedHashMap<>();
+        aiSrc.put("type", "ai");
+        aiSrc.put("title", "DeepSeek 问答");
+        sources.add(aiSrc);
+        for (Map<String, Object> k : kbHits)
+        {
+            sources.add(k);
+        }
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("reply", reply);
+        out.put("sources", sources);
+        out.put("termHits", terms);
+        out.put("guideHits", guides);
+        out.put("kbHits", kbHits);
+        out.put("engine", "DeepSeek");
+        out.put("role", "服务助手（大模型问答）");
+        out.put("deepSeekReady", true);
+        out.put("kbSaved", false);
+
+        boolean save = toBool(parsed.get("save"));
+        if (save)
+        {
+            try
+            {
+                VppKbArticle article = buildChatKbArticle(parsed, q, reply, username);
+                insert(article);
+                out.put("kbSaved", true);
+                out.put("kbArticleId", article.getArticleId());
+                out.put("kbTitle", article.getTitle());
+                Map<String, Object> savedSrc = new LinkedHashMap<>();
+                savedSrc.put("type", "kb");
+                savedSrc.put("title", "已入库·" + article.getTitle());
+                savedSrc.put("articleId", article.getArticleId());
+                sources.add(0, savedSrc);
+                out.put("note", "回答由 DeepSeek 生成，并已写入调控知识库。");
+            }
+            catch (Exception e)
+            {
+                out.put("kbError", e.getMessage());
+                out.put("note", "回答由 DeepSeek 生成；写入知识库失败：" + e.getMessage());
+            }
+        }
+        else
+        {
+            out.put("note", "回答由 DeepSeek 生成；本轮未写入知识库（闲聊或无新经验）。");
+        }
+        return out;
+    }
+
+    /** DeepSeek 未就绪时的本地检索问答（兼容旧逻辑） */
+    private Map<String, Object> chatByLocalRetrieval(String q, List<Map<String, String>> guides,
+        List<Map<String, String>> terms, List<Map<String, Object>> kbHits)
+    {
         boolean defineVpp = q.contains("什么是虚拟电厂") || q.contains("虚拟电厂是什么")
             || ((q.contains("什么是") || q.contains("是什么")) && q.length() <= 16 && q.contains("虚拟电厂"));
         if (!defineVpp)
@@ -262,9 +387,7 @@ public class VppKbServiceImpl implements IVppKbService
 
         if (reply.length() == 0)
         {
-            reply.append("暂未精确匹配到词条。你可以问：什么是削峰/虚拟电厂、怎么新建调控需求、如何模拟下发、规则建议和 AI 有什么区别。");
-            reply.append("\n也可到【调控与电价知识库】补充经验条目后，我再按关键词检索回答。");
-            reply.append("\n若要我根据电网需求/商场情况起草调控方案，请切换到「生成调控方案」模式描述场景。");
+            reply.append("暂未精确匹配到词条。请配置 DeepSeek（application-local.yml 中 vpp.deepseek.api-key）后重试，或到【调控与电价知识库】补充条目。");
         }
 
         Map<String, Object> out = new LinkedHashMap<>();
@@ -274,10 +397,81 @@ public class VppKbServiceImpl implements IVppKbService
         out.put("guideHits", guides);
         out.put("kbHits", kbHits);
         out.put("engine", "VPP-Assistant-v1");
-        out.put("role", "服务助手（运维问答）");
-        out.put("deepSeekReady", deepSeekClient.isReady());
-        out.put("note", "基于名词表 + 运维指引 + 知识库检索的问答助手；解释概念、指引菜单与操作步骤，不是「耗电高就关」的开关控制。");
+        out.put("role", "服务助手（本地检索）");
         return out;
+    }
+
+    private VppKbArticle buildChatKbArticle(Map<String, Object> parsed, String question, String reply, String username)
+    {
+        String title = strVal(parsed.get("title"));
+        if (StringUtils.isEmpty(title))
+        {
+            title = question.length() > 36 ? question.substring(0, 36) + "…" : question;
+        }
+        if (title.length() > 100) title = title.substring(0, 100);
+
+        String summary = strVal(parsed.get("summary"));
+        if (StringUtils.isEmpty(summary))
+        {
+            summary = reply.length() > 80 ? reply.substring(0, 80) : reply;
+        }
+        if (summary.length() > 255) summary = summary.substring(0, 255);
+
+        String content = strVal(parsed.get("content"));
+        if (StringUtils.isEmpty(content))
+        {
+            content = "【用户问题】\n" + question + "\n\n【助手回答】\n" + reply;
+        }
+        else if (!content.contains(question))
+        {
+            content = "【用户问题】\n" + question + "\n\n" + content;
+        }
+
+        String resourceType = strVal(parsed.get("resourceType")).toUpperCase();
+        if (!List.of("LOAD", "STORAGE", "PV", "CHARGE", "PRICE", "ALL").contains(resourceType))
+        {
+            resourceType = "ALL";
+        }
+        String scenario = strVal(parsed.get("scenario")).toUpperCase();
+        if (!List.of("PEAK_DOWN", "VALLEY_UP", "EMERGENCY").contains(scenario))
+        {
+            scenario = "PEAK_DOWN";
+        }
+        String keywords = strVal(parsed.get("keywords"));
+        if (keywords.length() > 200) keywords = keywords.substring(0, 200);
+        String actionCode = strVal(parsed.get("actionCode"));
+        if (StringUtils.isEmpty(actionCode)) actionCode = "QA_TIP";
+        if (actionCode.length() > 32) actionCode = actionCode.substring(0, 32);
+        String paramHint = strVal(parsed.get("paramHint"));
+        if (paramHint.length() > 100) paramHint = paramHint.substring(0, 100);
+
+        VppKbArticle article = new VppKbArticle();
+        article.setTitle(title);
+        article.setResourceType(resourceType);
+        article.setScenario(scenario);
+        article.setKeywords(StringUtils.isEmpty(keywords) ? "服务助手,问答" : keywords);
+        article.setSummary(summary);
+        article.setContent(content);
+        article.setActionCode(actionCode);
+        article.setParamHint(paramHint);
+        article.setPriority(45);
+        article.setStatus("0");
+        article.setCreateBy(StringUtils.isEmpty(username) ? "deepseek" : username);
+        article.setRemark("服务助手·DeepSeek问答沉淀");
+        return article;
+    }
+
+    private static String strVal(Object o)
+    {
+        return o == null ? "" : String.valueOf(o).trim();
+    }
+
+    private static boolean toBool(Object o)
+    {
+        if (o instanceof Boolean) return (Boolean) o;
+        if (o == null) return false;
+        String s = String.valueOf(o).trim();
+        return "true".equalsIgnoreCase(s) || "1".equals(s) || "yes".equalsIgnoreCase(s);
     }
 
     @Override

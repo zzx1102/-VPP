@@ -24,17 +24,6 @@
         order by l.point_index
     </select>
 
-    <select id="selectCompare" resultMap="VppLoadPointResult">
-        select l.id, l.meter_id, m.meter_name, l.trade_date, l.point_index,
-               l.baseline_mw, l.actual_mw, l.actual_after_mw, l.source, l.create_time
-        from vpp_load_point l
-        left join vpp_meter m on m.meter_id = l.meter_id
-        where l.meter_id = #{meterId}
-          and l.trade_date &gt;= #{beginDate}
-          and l.trade_date &lt;= #{endDate}
-        order by l.trade_date, l.point_index
-    </select>
-
     <delete id="deleteByMeterDate">
         delete from vpp_load_point where meter_id = #{meterId} and trade_date = date(#{tradeDate})
     </delete>

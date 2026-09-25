@@ -66,7 +66,7 @@
                     <i class="rank-no" :class="'r' + Math.min(idx + 1, 3)">{{ idx + 1 }}</i>
                     <div class="rank-main">
                       <div class="rank-name">
-                        <b>{{ row.name }}</b>
+                        <b>{{ row.displayName || row.name }}</b>
                         <span class="rank-tag">{{ row.subLabel }}</span>
                       </div>
                       <div class="rank-bar"><i :style="{ width: row.barPct + '%' }"></i></div>
@@ -292,7 +292,7 @@ const rankTabs = [
 
 const rankMeta = {
   LOAD: {
-    hint: '按可调潜力分层：刚性 / 柔性可调 / 可中断；充电桩按柔性负荷侧申报。',
+    hint: '按户号类型「负荷资源」展示；可调潜力分层：刚性 / 柔性可调 / 可中断。',
     subs: [
       { name: '刚性负荷', desc: '可调空间极小，不允许随意关停' },
       { name: '柔性可调负荷', desc: '具备一定可调潜力' },
@@ -300,21 +300,21 @@ const rankMeta = {
     ]
   },
   GEN: {
-    hint: '间歇式只能降出力；可控分布式可在额定区间上调、下调并支持启停。',
+    hint: '按户号类型「电源资源」展示；间歇式只能降出力，可控分布式可上下调并支持启停。',
     subs: [
       { name: '间歇式分布式电源', desc: '出力由自然资源决定，只能降出力、无法人为增发' },
       { name: '可控分布式电源', desc: '燃料驱动，出力人为可控，支持启停' }
     ]
   },
   ESS: {
-    hint: '充电等效负荷走负荷侧申报；放电等效电源走电源侧申报。',
+    hint: '按户号类型「储能资源」展示；充电等效负荷、放电等效电源分别申报。',
     subs: [
       { name: '充电状态', desc: '等效负荷，走负荷侧申报' },
       { name: '放电状态', desc: '等效电源，走电源侧申报' }
     ]
   },
   COMPOSITE: {
-    hint: '非单一物理设备，是聚合商把多类资源打包成统一出口的逻辑单元。',
+    hint: '按户号资源类型「聚合资源 / 复合聚合」展示；多类资源打包后的统一申报与结算出口。',
     subs: [
       { name: '复合聚合单元', desc: '多类资源统一申报 / 统一结算出口' }
     ]
@@ -344,10 +344,10 @@ const tickers = [
 ]
 
 const typeMeta = {
-  LOAD: { label: '负荷', short: '负', bg: 'linear-gradient(145deg,#0a2a48 0%,#1a6fa8 55%,#164a8a 100%)' },
-  PV: { label: '光伏', short: '光', bg: 'linear-gradient(145deg,#0a3a36 0%,#1aa8a0 55%,#0f6b60 100%)' },
-  STORAGE: { label: '储能', short: '储', bg: 'linear-gradient(145deg,#0d2a28 0%,#2a8f6e 55%,#1a5c48 100%)' },
-  CHARGE: { label: '充电桩', short: '充', bg: 'linear-gradient(145deg,#0a3d32 0%,#2f9f78 55%,#0f5f48 100%)' }
+  LOAD: { label: '负荷资源', short: '负', bg: 'linear-gradient(145deg,#0a2a48 0%,#1a6fa8 55%,#164a8a 100%)' },
+  PV: { label: '电源资源', short: '光', bg: 'linear-gradient(145deg,#0a3a36 0%,#1aa8a0 55%,#0f6b60 100%)' },
+  STORAGE: { label: '储能资源', short: '储', bg: 'linear-gradient(145deg,#0d2a28 0%,#2a8f6e 55%,#1a5c48 100%)' },
+  CHARGE: { label: '复合聚合', short: '聚', bg: 'linear-gradient(145deg,#0a3d32 0%,#2f9f78 55%,#0f5f48 100%)' }
 }
 
 const cityCoords = {
@@ -427,7 +427,8 @@ function classifyLoadSub(agg, down) {
 function siteCategory(tag) {
   if (tag === 'PV') return 'GEN'
   if (tag === 'STORAGE') return 'ESS'
-  if (tag === 'LOAD' || tag === 'CHARGE') return 'LOAD'
+  if (tag === 'CHARGE') return 'COMPOSITE'
+  if (tag === 'LOAD') return 'LOAD'
   return 'LOAD'
 }
 
@@ -441,7 +442,7 @@ function buildSitesFromMeters(meters) {
     const tag = m.resourceType || 'LOAD'
     let sub = { key: 'flex', label: meta.label }
     if (tag === 'LOAD') sub = classifyLoadSub(agg, down)
-    else if (tag === 'CHARGE') sub = { key: 'flex', label: '柔性可调负荷' }
+    else if (tag === 'CHARGE') sub = { key: 'composite', label: '复合聚合' }
     else if (tag === 'PV') sub = { key: 'intermittent', label: '间歇式分布式电源' }
     else if (tag === 'STORAGE') sub = { key: 'ess', label: down >= up ? '放电优先' : '充电优先' }
     return {
@@ -477,49 +478,20 @@ function buildSitesFromMeters(meters) {
 
 const rankRows = computed(() => {
   const cat = rankCat.value
-  let rows = []
-  if (cat === 'COMPOSITE') {
-    const byCust = {}
-    sites.value.forEach(s => {
-      const key = s.customerName || s.name
-      if (!byCust[key]) {
-        byCust[key] = {
-          name: key,
-          subLabel: '复合聚合单元',
-          tags: new Set(),
-          score: 0,
-          siteName: s.name
-        }
-      }
-      byCust[key].score += Number(s.score || s.aggMw || 0)
-      byCust[key].tags.add(s.tag)
-      if ((s.score || 0) > (byCust[key]._best || 0)) {
-        byCust[key]._best = s.score || 0
-        byCust[key].siteName = s.name
-      }
-    })
-    rows = Object.values(byCust)
-      .filter(r => r.tags.size >= 1)
-      .map(r => ({
-        name: r.siteName,
-        displayName: r.name,
-        subLabel: r.tags.size > 1 ? `复合·${r.tags.size}类` : '聚合单元',
-        score: r.score
-      }))
-  } else {
-    rows = sites.value
-      .filter(s => s.category === cat || (!s.category && siteCategory(s.tag) === cat))
-      .map(s => ({
-        name: s.name,
-        displayName: s.name,
-        subLabel: s.subLabel || typeMeta[s.tag]?.label || s.tag,
-        score: Number(s.score != null ? s.score : Math.max(s.aggMw || 0, s.downMw || 0))
-      }))
-  }
+  // 四个 Tab 均按户号资源类型筛选：LOAD / PV / STORAGE / CHARGE
+  const rows = sites.value
+    .filter(s => s.category === cat || (!s.category && siteCategory(s.tag) === cat))
+    .map(s => ({
+      name: s.name,
+      displayName: s.name,
+      subLabel: s.subLabel || typeMeta[s.tag]?.label || s.tag,
+      score: Number(s.score != null ? s.score : Math.max(s.aggMw || 0, s.downMw || 0))
+    }))
   rows.sort((a, b) => b.score - a.score)
   const max = rows[0]?.score || 1
   return rows.map(r => ({
     name: r.name,
+    displayName: r.displayName || r.name,
     subLabel: r.subLabel,
     scoreText: r.score.toFixed(2),
     scoreUnit: 'MW',
@@ -555,7 +527,7 @@ const kpiStrip = ref([
   { label: '执行成功率', value: '96', unit: '%' }
 ])
 
-const typeMap = { LOAD: '负荷', PV: '光伏', STORAGE: '储能', CHARGE: '充电桩' }
+const typeMap = { LOAD: '负荷资源', PV: '电源资源', STORAGE: '储能资源', CHARGE: '复合聚合' }
 
 function animateFlop(target, refDigits) {
   const end = Math.max(0, Math.floor(Number(target) || 0))

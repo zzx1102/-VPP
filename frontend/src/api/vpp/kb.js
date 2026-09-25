@@ -25,9 +25,9 @@ export function adviseDemand(demandId) {
   return request({ url: '/vpp/kb/advise/' + demandId, method: 'get' })
 }
 
-/** 服务助手运维问答 */
+/** 服务助手运维问答（DeepSeek，可超时较长） */
 export function chatAssistant(message) {
-  return request({ url: '/vpp/kb/chat', method: 'post', data: { message } })
+  return request({ url: '/vpp/kb/chat', method: 'post', data: { message }, timeout: 120000 })
 }
 
 /** DeepSeek 起草调控方案草稿 */

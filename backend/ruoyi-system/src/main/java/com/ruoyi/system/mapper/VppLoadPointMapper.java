@@ -10,8 +10,6 @@ public interface VppLoadPointMapper
 {
     List<VppLoadPoint> selectDaily(@Param("meterId") Long meterId, @Param("tradeDate") Date tradeDate);
 
-    List<VppLoadPoint> selectCompare(@Param("meterId") Long meterId, @Param("beginDate") String beginDate, @Param("endDate") String endDate);
-
     int deleteByMeterDate(@Param("meterId") Long meterId, @Param("tradeDate") Date tradeDate);
 
     int batchInsert(@Param("list") List<VppLoadPoint> list);

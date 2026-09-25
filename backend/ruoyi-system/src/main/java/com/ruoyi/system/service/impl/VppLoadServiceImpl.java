@@ -3,8 +3,6 @@ package com.ruoyi.system.service.impl;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
-import java.time.format.DateTimeFormatter;
-import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
@@ -26,9 +24,6 @@ import com.ruoyi.system.service.support.VppLoadTimeMask;
 @Service
 public class VppLoadServiceImpl implements IVppLoadService
 {
-    private static final DateTimeFormatter DAY_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd");
-    private static final int MAX_AUTO_DAYS = 31;
-
     @Autowired
     private VppLoadPointMapper loadPointMapper;
 
@@ -41,15 +36,6 @@ public class VppLoadServiceImpl implements IVppLoadService
         ensureSimLoad(meterId, tradeDate);
         List<VppLoadPoint> list = loadPointMapper.selectDaily(meterId, tradeDate);
         VppLoadTimeMask.maskUnrealizedActual(list, tradeDate);
-        return list;
-    }
-
-    @Override
-    public List<VppLoadPoint> selectCompare(Long meterId, String beginDate, String endDate)
-    {
-        ensureSimLoadRange(meterId, beginDate, endDate);
-        List<VppLoadPoint> list = loadPointMapper.selectCompare(meterId, beginDate, endDate);
-        VppLoadTimeMask.maskUnrealizedActual(list);
         return list;
     }
 
@@ -191,34 +177,6 @@ public class VppLoadServiceImpl implements IVppLoadService
         }
         return java.sql.Date.valueOf(
             tradeDate.toInstant().atZone(java.time.ZoneId.systemDefault()).toLocalDate());
-    }
-
-    @Override
-    @Transactional
-    public int ensureSimLoadRange(Long meterId, String beginDate, String endDate)
-    {
-        if (meterId == null || beginDate == null || endDate == null)
-        {
-            return 0;
-        }
-        LocalDate begin = LocalDate.parse(beginDate.substring(0, 10), DAY_FMT);
-        LocalDate end = LocalDate.parse(endDate.substring(0, 10), DAY_FMT);
-        if (end.isBefore(begin))
-        {
-            throw new ServiceException("结束日期不能早于开始日期");
-        }
-        long days = ChronoUnit.DAYS.between(begin, end) + 1;
-        if (days > MAX_AUTO_DAYS)
-        {
-            throw new ServiceException("自动补数最多支持 " + MAX_AUTO_DAYS + " 天，请缩小日期范围");
-        }
-        int inserted = 0;
-        for (LocalDate d = begin; !d.isAfter(end); d = d.plusDays(1))
-        {
-            Date tradeDate = java.sql.Date.valueOf(d);
-            inserted += ensureSimLoad(meterId, tradeDate);
-        }
-        return inserted;
     }
 
     @Override

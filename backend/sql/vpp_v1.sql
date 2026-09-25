@@ -211,7 +211,6 @@ INSERT INTO sys_menu VALUES('21023', '户号删除', '2102', '4', '', '', '', ''
 -- 负荷
 INSERT INTO sys_menu VALUES('2200', '负荷分析', '0', '2', 'load', null, '', '', 1, 0, 'M', '0', '0', '', 'chart', 'admin', sysdate(), '', null, '负荷曲线');
 INSERT INTO sys_menu VALUES('2201', '单日曲线', '2200', '1', 'daily', 'vpp/load/daily', '', '', 1, 0, 'C', '0', '0', 'vpp:load:list', 'chart', 'admin', sysdate(), '', null, '单日曲线');
-INSERT INTO sys_menu VALUES('2202', '多日对比', '2200', '2', 'compare', 'vpp/load/compare', '', '', 1, 0, 'C', '0', '0', 'vpp:load:list', 'chart', 'admin', sysdate(), '', null, '多日对比');
 
 -- 可调
 INSERT INTO sys_menu VALUES('2300', '可调能力', '0', '3', 'flex', null, '', '', 1, 0, 'M', '0', '0', '', 'edit', 'admin', sysdate(), '', null, '可调申报');

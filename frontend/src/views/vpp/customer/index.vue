@@ -46,8 +46,9 @@
           <el-tag :type="scope.row.status === '0' ? 'success' : 'info'">{{ scope.row.status === '0' ? '正常' : '停用' }}</el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="160" align="center">
+      <el-table-column label="操作" width="220" align="center">
         <template #default="scope">
+          <el-button link type="success" @click="goMeters(scope.row)" v-hasPermi="['vpp:meter:list']">户号</el-button>
           <el-button link type="primary" icon="Edit" @click="handleUpdate(scope.row)" v-hasPermi="['vpp:customer:edit']">修改</el-button>
           <el-button link type="primary" icon="Delete" @click="handleDelete(scope.row)" v-hasPermi="['vpp:customer:remove']">删除</el-button>
         </template>
@@ -124,6 +125,9 @@ function submitForm() {
 function handleDelete(row) {
   const customerIds = row.customerId || ids.value
   proxy.$modal.confirm('是否确认删除？').then(() => delCustomer(customerIds)).then(() => { getList(); proxy.$modal.msgSuccess('删除成功') }).catch(() => {})
+}
+function goMeters(row) {
+  proxy.$router.push({ path: '/resource/meter', query: { customerId: row.customerId } })
 }
 getList()
 </script>

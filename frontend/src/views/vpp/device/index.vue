@@ -78,7 +78,7 @@
         </template>
       </el-table-column>
       <el-table-column label="可下调" prop="maxDownMw" width="90" align="center" />
-      <el-table-column label="控制" width="80" align="center">
+      <el-table-column label="控制方式" width="90" align="center">
         <template #default="scope">{{ controlLabel(scope.row.controlMode) }}</template>
       </el-table-column>
       <el-table-column label="状态" width="80" align="center">
@@ -139,7 +139,7 @@
         </el-row>
         <el-row :gutter="12">
           <el-col :span="12">
-            <el-form-item label="控制方式">
+            <el-form-item label="控制方式" prop="controlMode">
               <el-select v-model="form.controlMode" style="width: 100%">
                 <el-option label="远程可控" value="REMOTE" />
                 <el-option label="现场手动" value="LOCAL" />

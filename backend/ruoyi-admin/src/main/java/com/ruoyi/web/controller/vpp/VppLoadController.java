@@ -18,7 +18,7 @@ import com.ruoyi.system.domain.VppLoadPoint;
 import com.ruoyi.system.service.IVppLoadService;
 
 /**
- * VPP-负荷曲线：查 96 点日曲线、多日对比；可生成 SIM 模拟数据。
+ * VPP-负荷曲线：查 96 点日曲线；可生成 SIM 模拟数据。
  * 前端：负荷分析；路径：/vpp/load
  */
 @RestController
@@ -35,16 +35,6 @@ public class VppLoadController extends BaseController
     {
         List<VppLoadPoint> list = loadService.selectDaily(meterId, tradeDate);
         return success(list);
-    }
-
-    @PreAuthorize("@ss.hasPermi('vpp:load:list')")
-    @GetMapping("/compare")
-    public AjaxResult compare(@RequestParam Long meterId,
-        @RequestParam String beginDate,
-        @RequestParam String endDate)
-    {
-        // 缺日自动生成 SIM 入库后再查
-        return success(loadService.selectCompare(meterId, beginDate, endDate));
     }
 
     @PreAuthorize("@ss.hasPermi('vpp:load:list')")

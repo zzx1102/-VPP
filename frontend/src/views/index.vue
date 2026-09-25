@@ -42,7 +42,7 @@ const modules = [
   { title: '运营驾驶舱', desc: '容量、成功率与收益总览', path: '/cockpit', mark: '01' },
   { title: '聚合用户', desc: '维护签约电力用户档案', path: '/resource/customer', mark: '02' },
   { title: '户号资源', desc: '负荷 / 光伏 / 储能 / 充电桩', path: '/resource/meter', mark: '03' },
-  { title: '负荷分析', desc: '96 点曲线与多日对比', path: '/load/daily', mark: '04' },
+  { title: '负荷分析', desc: '96 点日负荷曲线', path: '/load/daily', mark: '04' },
   { title: '可调能力', desc: '用户申报与运营汇总', path: '/flex/summary', mark: '05' },
   { title: '调控管理', desc: '计划下发与执行监控', path: '/control/plan', mark: '06' },
   { title: '碳排放中和', desc: '排放、调控减排与绿电抵消', path: '/carbon', mark: '07' }

@@ -110,10 +110,10 @@ const queryParams = reactive({ pageNum: 1, pageSize: 10, title: undefined, resou
 const form = reactive({})
 const typeOptions = [
   { v: 'ALL', l: '通用' },
-  { v: 'LOAD', l: '负荷' },
-  { v: 'STORAGE', l: '储能' },
-  { v: 'PV', l: '光伏' },
-  { v: 'CHARGE', l: '充电' },
+  { v: 'LOAD', l: '负荷资源' },
+  { v: 'STORAGE', l: '储能资源' },
+  { v: 'PV', l: '电源资源' },
+  { v: 'CHARGE', l: '聚合资源' },
   { v: 'PRICE', l: '电价' }
 ]
 const rules = {

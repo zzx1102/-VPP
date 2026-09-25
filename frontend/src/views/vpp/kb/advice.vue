@@ -24,21 +24,24 @@
       </el-form-item>
     </el-form>
 
-    <el-alert
-      v-if="meta.note"
-      :title="meta.note"
-      type="info"
-      show-icon
-      :closable="false"
-      style="margin-bottom: 12px"
-    />
-
-    <el-row :gutter="12" v-if="meta.demand" class="kpi-row">
-      <el-col :span="6"><div class="kpi"><label>目标下调</label><b>{{ meta.demand.targetDownMw }} MW</b></div></el-col>
-      <el-col :span="6"><div class="kpi"><label>已分摊</label><b>{{ meta.allocatedMw }} MW</b></div></el-col>
-      <el-col :span="6"><div class="kpi"><label>关联计划</label><b>{{ meta.planCount }}</b></div></el-col>
-      <el-col :span="6"><div class="kpi"><label>涉及户号</label><b>{{ meta.meterCount }}</b></div></el-col>
-    </el-row>
+    <div v-if="meta.demand" class="meta-kpi">
+      <div class="kpi">
+        <div class="kpi-label">目标下调</div>
+        <div class="kpi-value">{{ meta.demand.targetDownMw ?? '-' }} <span>MW</span></div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">已分摊</div>
+        <div class="kpi-value accent">{{ meta.allocatedMw ?? '-' }} <span>MW</span></div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">关联计划</div>
+        <div class="kpi-value">{{ meta.planCount }}</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-label">涉及户号</div>
+        <div class="kpi-value">{{ meta.meterCount }}</div>
+      </div>
+    </div>
 
     <div v-loading="loading">
       <el-empty v-if="!loading && !adviceList.length" description="请选择需求并生成建议；若尚未编制计划，将按全部在运户号估算" />
@@ -73,9 +76,9 @@ const loading = ref(false)
 const demandId = ref(undefined)
 const demands = ref([])
 const adviceList = ref([])
-const meta = reactive({ demand: null, planCount: 0, meterCount: 0, allocatedMw: 0, note: '' })
+const meta = reactive({ demand: null, planCount: 0, meterCount: 0, allocatedMw: 0 })
 
-const typeMap = { ALL: '通用', LOAD: '负荷', STORAGE: '储能', PV: '光伏', CHARGE: '充电', PRICE: '电价' }
+const typeMap = { ALL: '通用', LOAD: '负荷资源', STORAGE: '储能资源', PV: '电源资源', CHARGE: '聚合资源', PRICE: '电价' }
 function typeLabel(v) { return typeMap[v] || v }
 
 function loadDemands() {
@@ -99,7 +102,6 @@ function runAdvise() {
     meta.planCount = data.planCount || 0
     meta.meterCount = data.meterCount || 0
     meta.allocatedMw = data.allocatedMw || 0
-    meta.note = (data.engine || '') + '：' + (data.note || '')
   }).finally(() => { loading.value = false })
 }
 
@@ -107,16 +109,19 @@ loadDemands()
 </script>
 
 <style scoped>
-.kpi-row { margin-bottom: 12px; }
-.kpi {
-  background: rgba(8, 28, 48, 0.55);
-  border: 1px solid rgba(58, 160, 216, 0.22);
-  border-radius: 8px;
-  padding: 12px 14px;
-  margin-bottom: 8px;
+.meta-kpi {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 14px;
 }
-.kpi label { display: block; font-size: 12px; color: var(--vpp-text-muted, #8fb7e6); }
-.kpi b { font-size: 18px; color: var(--vpp-text-strong, #e8f6ff); }
+.meta-kpi .kpi {
+  margin: 0;
+  min-width: 0;
+}
+@media (max-width: 960px) {
+  .meta-kpi { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 .advice-card { margin-bottom: 12px; }
 .advice-head {
   display: flex;
@@ -136,4 +141,3 @@ loadDemands()
 }
 .muted { color: var(--vpp-text-muted, #8fb7e6); font-size: 12px; }
 </style>
-

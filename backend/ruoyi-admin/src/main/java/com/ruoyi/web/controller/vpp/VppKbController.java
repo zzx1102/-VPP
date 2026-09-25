@@ -82,13 +82,14 @@ public class VppKbController extends BaseController
         return success(data);
     }
 
-    /** 服务助手：名词解释 + 运维指引 + 知识库检索 */
+    /** 服务助手：DeepSeek 按问题回答，可沉淀到调控知识库 */
     @PreAuthorize("@ss.hasPermi('vpp:kb:advice')")
+    @Log(title = "服务助手问答", businessType = BusinessType.OTHER)
     @PostMapping("/chat")
     public AjaxResult chat(@RequestBody Map<String, String> body)
     {
         String message = body == null ? null : body.get("message");
-        return success(kbService.chat(message));
+        return success(kbService.chat(message, getUsername()));
     }
 
     /** DeepSeek：根据场景描述起草调控方案草稿（不落库） */

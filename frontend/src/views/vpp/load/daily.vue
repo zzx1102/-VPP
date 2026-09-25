@@ -25,11 +25,8 @@
       <el-form-item label="交易日">
         <el-date-picker v-model="query.tradeDate" type="date" value-format="YYYY-MM-DD" placeholder="选择日期" />
       </el-form-item>
-      <el-form-item label="实时">
-        <el-switch v-model="liveRefresh" active-text="自动刷新" inactive-text="手动" />
-      </el-form-item>
       <el-form-item>
-        <el-button type="primary" icon="Search" :loading="loading" @click="handleQuery(false)">查询</el-button>
+        <el-button type="primary" icon="Search" :loading="loading" @click="handleQuery(false, false)">查询</el-button>
       </el-form-item>
     </el-form>
 
@@ -84,7 +81,6 @@ const meterOptions = ref([])
 const resourceFilter = ref('ALL')
 const loading = ref(false)
 const initing = ref(false)
-const liveRefresh = ref(false)
 const lastRefresh = ref('')
 const chartRef = ref(null)
 let chart = null
@@ -106,7 +102,7 @@ const resourceOptions = [
 const TYPE_UI = {
   LOAD: {
     title: '单日负荷曲线',
-    desc: '负荷资源：96 点基线 / 实际 / 调控后负荷，并叠加可调申报的上调/下调 MW。当天实测仅到当前时刻；可开实时刷新。',
+    desc: '负荷资源：96 点基线 / 实际 / 调控后负荷，并叠加可调申报的上调/下调 MW。当天实测仅到当前时刻；页面默认实时自动刷新。',
     baseline: '基线负荷',
     actual: '实际负荷',
     after: '调控后负荷',
@@ -237,7 +233,7 @@ const effectHint = computed(() => {
       `【${typeName}】已检测到调控效果：${labels.value.controlHint}。` + flexHint
   }
   if (isToday) {
-    return `【${typeName}】交易日为今天：基线全天；实际/调控后仅到当前时刻。开启实时刷新可逐步补点。` + flexHint
+    return `【${typeName}】交易日为今天：基线全天；实际/调控后仅到当前时刻。页面自动刷新可逐步补点。` + flexHint
   }
   return `【${typeName}】无数据时自动按该资源类型生成 SIM 曲线；完成「调控计划 → 模拟下发」后可看调控效果。` + flexHint
 })
@@ -281,9 +277,6 @@ function applyRouteQuery() {
   }
   if (q.resourceType) {
     resourceFilter.value = String(q.resourceType).toUpperCase()
-  }
-  if (q.live === '1' || q.live === 'true') {
-    liveRefresh.value = true
   }
 }
 
@@ -458,12 +451,12 @@ function renderChart(list) {
   }, true)
 }
 
-function handleQuery(autoGen) {
+function handleQuery(autoGen, silent) {
   if (!query.meterId || !query.tradeDate) {
-    if (!autoGen) proxy.$modal.msgWarning('请选择户号和交易日')
+    if (!autoGen && !silent) proxy.$modal.msgWarning('请选择户号和交易日')
     return Promise.resolve()
   }
-  loading.value = true
+  if (!silent) loading.value = true
   const flexPromise = fetchFlexItems()
   return getDailyLoad({ meterId: query.meterId, tradeDate: query.tradeDate })
     .then(async res => {
@@ -477,7 +470,7 @@ function handleQuery(autoGen) {
       renderChart(list)
       lastRefresh.value = nowClock()
     })
-    .finally(() => { loading.value = false })
+    .finally(() => { if (!silent) loading.value = false })
 }
 
 function handleInitDemo() {
@@ -500,18 +493,12 @@ function stopLive() {
 
 function startLive() {
   stopLive()
-  if (!liveRefresh.value) return
   timer = setInterval(() => {
     if (query.meterId && query.tradeDate) {
-      handleQuery(false)
+      handleQuery(false, true)
     }
   }, 8000)
 }
-
-watch(liveRefresh, (on) => {
-  if (on) startLive()
-  else stopLive()
-})
 
 onMounted(async () => {
   applyRouteQuery()
@@ -520,15 +507,15 @@ onMounted(async () => {
   if (!meterOptions.value.length) {
     await handleInitDemo()
   } else if (query.meterId) {
-    await handleQuery(true)
+    await handleQuery(true, false)
   }
-  if (liveRefresh.value) startLive()
+  startLive()
 })
 
 onActivated(() => {
   applyRouteQuery()
-  if (query.meterId && query.tradeDate) handleQuery(false)
-  if (liveRefresh.value) startLive()
+  if (query.meterId && query.tradeDate) handleQuery(false, true)
+  startLive()
 })
 
 onDeactivated(() => stopLive())
