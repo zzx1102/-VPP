@@ -21,6 +21,8 @@ public class VppControlPlan extends BaseEntity
     private List<VppControlPlanItem> items;
     /** transient: used when creating plan items */
     private Long meterId;
+    /** list display: meter name(s) from plan items */
+    private String meterName;
     private Integer startPoint;
     private Integer endPoint;
     private BigDecimal targetDownMw;
@@ -57,6 +59,8 @@ public class VppControlPlan extends BaseEntity
     public void setItems(List<VppControlPlanItem> items) { this.items = items; }
     public Long getMeterId() { return meterId; }
     public void setMeterId(Long meterId) { this.meterId = meterId; }
+    public String getMeterName() { return meterName; }
+    public void setMeterName(String meterName) { this.meterName = meterName; }
     public Integer getStartPoint() { return startPoint; }
     public void setStartPoint(Integer startPoint) { this.startPoint = startPoint; }
     public Integer getEndPoint() { return endPoint; }

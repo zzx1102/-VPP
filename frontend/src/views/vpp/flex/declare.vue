@@ -67,10 +67,26 @@
             </el-select>
           </el-form-item>
           <el-form-item label="上调 MW">
-            <el-input-number v-model="alloc.upMw" :min="0" :step="0.01" :precision="3" controls-position="right" />
+            <el-input-number
+              v-model="alloc.upMw"
+              :min="0"
+              :max="upCap"
+              :step="0.01"
+              :precision="3"
+              controls-position="right"
+              @change="onAllocUpChange"
+            />
           </el-form-item>
           <el-form-item label="下调 MW">
-            <el-input-number v-model="alloc.downMw" :min="0" :step="0.01" :precision="3" controls-position="right" />
+            <el-input-number
+              v-model="alloc.downMw"
+              :min="0"
+              :max="downCap"
+              :step="0.01"
+              :precision="3"
+              controls-position="right"
+              @change="onAllocDownChange"
+            />
           </el-form-item>
           <el-form-item>
             <el-button type="primary" @click="applyRangeAlloc">分配到所选时段</el-button>
@@ -167,6 +183,16 @@ const rangeCount = computed(() => {
   return b - a + 1
 })
 
+/** 输入框上限：跟户号最大可上/下调对齐，未加载时不限 */
+const upCap = computed(() => {
+  const n = Number(maxUpMw.value)
+  return Number.isFinite(n) && n > 0 ? n : undefined
+})
+const downCap = computed(() => {
+  const n = Number(maxDownMw.value)
+  return Number.isFinite(n) && n > 0 ? n : undefined
+})
+
 const previewRows = computed(() => {
   const arr = items.value || []
   if (arr.length <= 16) return arr
@@ -209,6 +235,20 @@ function clampVal(v, kind) {
   if (cap > 0 && n > cap) n = cap
   return Math.round(n * 1000) / 1000
 }
+
+function onAllocUpChange(v) {
+  alloc.upMw = clampVal(v, 'up')
+}
+
+function onAllocDownChange(v) {
+  alloc.downMw = clampVal(v, 'down')
+}
+
+/** 户号上限变化后，把分配框里的超限值立刻压回 */
+watch([maxUpMw, maxDownMw], () => {
+  alloc.upMw = clampVal(alloc.upMw, 'up')
+  alloc.downMw = clampVal(alloc.downMw, 'down')
+})
 
 function loadMeters() {
   return listMeter({ pageNum: 1, pageSize: 200 }).then(res => {
@@ -298,14 +338,26 @@ function applyRangeAlloc() {
   ensureItems()
   const a = Math.min(alloc.start, alloc.end)
   const b = Math.max(alloc.start, alloc.end)
-  const up = clampVal(alloc.upMw, 'up')
-  const down = clampVal(alloc.downMw, 'down')
+  const rawUp = Number(alloc.upMw)
+  const rawDown = Number(alloc.downMw)
+  const up = clampVal(rawUp, 'up')
+  const down = clampVal(rawDown, 'down')
+  // 输入框同步为实际写入值，避免仍显示 18.550 这类超限数
+  alloc.upMw = up
+  alloc.downMw = down
   for (let i = a; i <= b; i++) {
     items.value[i].upMw = up
     items.value[i].downMw = down
   }
   renderChart()
-  proxy.$modal.msgSuccess(`已分配 ${pointToLabel(a)} ~ ${pointToLabel(b)}`)
+  const capped = (Number.isFinite(rawUp) && up < rawUp) || (Number.isFinite(rawDown) && down < rawDown)
+  if (capped) {
+    proxy.$modal.msgWarning(
+      `已分配 ${pointToLabel(a)} ~ ${pointToLabel(b)}，超限值已夹取为 上调 ${up} / 下调 ${down} MW`
+    )
+  } else {
+    proxy.$modal.msgSuccess(`已分配 ${pointToLabel(a)} ~ ${pointToLabel(b)}`)
+  }
 }
 
 function clearRangeAlloc() {

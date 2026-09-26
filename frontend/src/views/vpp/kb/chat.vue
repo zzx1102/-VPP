@@ -8,16 +8,6 @@
       </div>
     </div>
 
-    <el-alert
-      :title="mode === 'scheme'
-        ? '方案模式：说明电网削峰需求、商场/楼宇空调储能充电等情况，AI 生成分摊方案草稿，浏览后点确认入库。'
-        : '问答模式：按问题调用 DeepSeek 作答；有可复用经验时自动写入「调控与电价知识库」。设备参数模板请用「调控规则建议」。'"
-      type="info"
-      show-icon
-      :closable="false"
-      style="margin-bottom: 12px"
-    />
-
     <div class="chat-layout">
       <div class="chat-main">
         <div ref="scrollRef" class="msg-list">

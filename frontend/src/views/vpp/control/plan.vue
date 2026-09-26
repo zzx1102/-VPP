@@ -32,6 +32,9 @@
         </template>
       </el-table-column>
       <el-table-column label="计划名称" prop="planName" min-width="160" show-overflow-tooltip />
+      <el-table-column label="户号" prop="meterName" min-width="140" show-overflow-tooltip>
+        <template #default="scope">{{ scope.row.meterName || '-' }}</template>
+      </el-table-column>
       <el-table-column label="交易日" prop="tradeDate" width="120" align="center">
         <template #default="scope">{{ formatDate(scope.row.tradeDate) }}</template>
       </el-table-column>
@@ -106,7 +109,7 @@
       </template>
     </el-dialog>
 
-    <el-dialog title="计划详情" v-model="detailOpen" width="780px" append-to-body destroy-on-close>
+    <el-dialog title="计划详情" v-model="detailOpen" width="900px" append-to-body destroy-on-close>
       <div v-loading="detailLoading">
         <el-descriptions v-if="detail" :column="2" border size="small">
           <el-descriptions-item label="计划编号">{{ detail.planNo }}</el-descriptions-item>
@@ -115,22 +118,44 @@
           <el-descriptions-item label="状态">{{ statusLabel(detail.status) }}</el-descriptions-item>
           <el-descriptions-item label="方向">{{ detail.direction === 'DOWN' ? '下调/削峰' : (detail.direction || '-') }}</el-descriptions-item>
           <el-descriptions-item label="成功率">{{ detail.successRate != null ? detail.successRate + '%' : '-' }}</el-descriptions-item>
-          <el-descriptions-item label="关联需求">{{ detail.demandId != null ? detail.demandId : '手工计划' }}</el-descriptions-item>
+          <el-descriptions-item label="关联需求">{{ detail.demandNo || detail.demandId || '手工计划' }}</el-descriptions-item>
           <el-descriptions-item label="点位数">{{ (detail.items || []).length }}</el-descriptions-item>
-          <el-descriptions-item label="参与设备" :span="2">{{ detail.remark || '-' }}</el-descriptions-item>
+          <el-descriptions-item label="参与设备" :span="2">{{ detail.participateDevices || detail.remark || '-' }}</el-descriptions-item>
+          <el-descriptions-item v-if="detail.buildNote" label="编制说明" :span="2">{{ detail.buildNote }}</el-descriptions-item>
         </el-descriptions>
-        <div style="margin: 14px 0 8px; font-weight: 600">时段点位明细</div>
+        <div class="detail-items-head">
+          <span>时段点位明细（按设备）</span>
+          <span v-if="detailEditable" class="detail-tip">草稿可直接改「目标下调」，保存后生效</span>
+        </div>
         <el-table :data="detailItems" max-height="360" size="small" class="data-table">
-          <el-table-column label="点号" prop="pointIndex" width="80" align="center" />
-          <el-table-column label="时刻" width="100" align="center">
+          <el-table-column label="点号" prop="pointIndex" width="70" align="center" />
+          <el-table-column label="时刻" width="90" align="center">
             <template #default="scope">{{ pointTime(scope.row.pointIndex) }}</template>
           </el-table-column>
-          <el-table-column label="户号" prop="meterName" min-width="140" show-overflow-tooltip />
-          <el-table-column label="目标下调 MW" prop="targetDownMw" width="120" align="center" />
+          <el-table-column label="户号" prop="meterName" min-width="120" show-overflow-tooltip />
+          <el-table-column label="设备" min-width="160" show-overflow-tooltip>
+            <template #default="scope">{{ deviceCell(scope.row) }}</template>
+          </el-table-column>
+          <el-table-column label="目标下调 MW" width="160" align="center">
+            <template #default="scope">
+              <el-input-number
+                v-if="detailEditable"
+                v-model="scope.row.targetDownMw"
+                :min="0"
+                :step="0.001"
+                :precision="3"
+                controls-position="right"
+                size="small"
+                style="width: 130px"
+              />
+              <span v-else>{{ scope.row.targetDownMw != null ? Number(scope.row.targetDownMw).toFixed(3) : '-' }}</span>
+            </template>
+          </el-table-column>
         </el-table>
         <el-empty v-if="!detailLoading && !(detailItems || []).length" description="暂无点位明细" />
       </div>
       <template #footer>
+        <el-button v-if="detailEditable" type="success" :loading="savingItems" @click="saveDetailItems">保存目标下调</el-button>
         <el-button v-if="detail && (detail.status === 'DONE' || detail.status === 'DISPATCHED')" type="primary" @click="goMonitor">查看执行监测</el-button>
         <el-button v-if="detail && detail.status === 'DRAFT'" type="primary" @click="handleDispatch(detail); detailOpen = false">模拟下发</el-button>
         <el-button @click="detailOpen = false">关闭</el-button>
@@ -140,7 +165,7 @@
 </template>
 
 <script setup name="VppControlPlan">
-import { listPlan, getPlan, addPlan, dispatchPlan, delPlan } from '@/api/vpp/control'
+import { listPlan, getPlan, addPlan, updatePlanItems, dispatchPlan, delPlan } from '@/api/vpp/control'
 import { listDevice } from '@/api/vpp/device'
 
 const { proxy } = getCurrentInstance()
@@ -148,12 +173,14 @@ const deviceOptions = ref([])
 const planList = ref([])
 const loading = ref(true)
 const saving = ref(false)
+const savingItems = ref(false)
 const open = ref(false)
 const detailOpen = ref(false)
 const detailLoading = ref(false)
 const detail = ref(null)
 const total = ref(0)
 const detailItems = computed(() => detail.value?.items || [])
+const detailEditable = computed(() => detail.value?.status === 'DRAFT')
 
 const pointOptions = Array.from({ length: 96 }, (_, i) => {
   const h = Math.floor(i / 4)
@@ -214,6 +241,12 @@ function pointTime(idx) {
   const m = (n % 4) * 15
   return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0')
 }
+function deviceCell(row) {
+  if (!row) return '-'
+  const name = row.deviceName || row.deviceCode
+  if (name) return row.deviceCode && row.deviceName ? row.deviceName + ' (' + row.deviceCode + ')' : name
+  return '（户号合计）'
+}
 function loadDevices() {
   listDevice({ pageNum: 1, pageSize: 500, status: '0' }).then(res => {
     deviceOptions.value = res.rows || []
@@ -232,7 +265,47 @@ function handleDetail(row) {
   detailOpen.value = true
   detailLoading.value = true
   detail.value = null
-  getPlan(row.planId).then(res => { detail.value = res.data || null }).finally(() => { detailLoading.value = false })
+  getPlan(row.planId).then(res => {
+    const d = res.data || null
+    if (d && Array.isArray(d.items)) {
+      d.items = d.items.map(it => ({
+        ...it,
+        targetDownMw: it.targetDownMw != null ? Number(it.targetDownMw) : 0
+      }))
+    }
+    detail.value = d
+  }).finally(() => { detailLoading.value = false })
+}
+function saveDetailItems() {
+  if (!detail.value?.planId || !detailEditable.value) return
+  const items = (detail.value.items || [])
+    .filter(it => it.itemId != null)
+    .map(it => ({
+      itemId: it.itemId,
+      targetDownMw: Number(it.targetDownMw) || 0
+    }))
+  if (!items.length) {
+    proxy.$modal.msgWarning('没有可保存的明细')
+    return
+  }
+  savingItems.value = true
+  updatePlanItems(detail.value.planId, items)
+    .then(() => {
+      proxy.$modal.msgSuccess('目标下调已保存')
+      return getPlan(detail.value.planId)
+    })
+    .then(res => {
+      const d = res.data || null
+      if (d && Array.isArray(d.items)) {
+        d.items = d.items.map(it => ({
+          ...it,
+          targetDownMw: it.targetDownMw != null ? Number(it.targetDownMw) : 0
+        }))
+      }
+      detail.value = d
+      getList()
+    })
+    .finally(() => { savingItems.value = false })
 }
 function goMonitor() {
   if (!detail.value?.planId) return
@@ -315,5 +388,17 @@ getList()
   font-size: 12px;
   color: var(--el-text-color-secondary);
   line-height: 1.4;
+}
+.detail-items-head {
+  margin: 14px 0 8px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.detail-tip {
+  font-weight: 400;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
 }
 </style>

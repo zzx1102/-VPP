@@ -3,11 +3,13 @@ package com.ruoyi.web.controller.vpp;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -16,6 +18,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 import com.ruoyi.common.annotation.Log;
@@ -52,6 +55,17 @@ public class VppFlexController extends BaseController
         return getDataTable(list);
     }
 
+    /**
+     * 单日曲线叠加用：仅返回该户号该交易日「已提交」的 96 点上下调；草稿/已撤回返回空。
+     */
+    @PreAuthorize("@ss.hasPermi('vpp:flex:list')")
+    @GetMapping("/submittedCurve")
+    public AjaxResult submittedCurve(@RequestParam Long meterId,
+        @RequestParam @DateTimeFormat(pattern = "yyyy-MM-dd") Date tradeDate)
+    {
+        return success(flexService.selectSubmittedItems(meterId, tradeDate));
+    }
+
     @PreAuthorize("@ss.hasPermi('vpp:flex:list')")
     @GetMapping("/{declarationId:\\d+}")
     public AjaxResult getInfo(@PathVariable Long declarationId)
@@ -77,8 +91,16 @@ public class VppFlexController extends BaseController
     }
 
     @PreAuthorize("@ss.hasPermi('vpp:flex:list')")
+    @Log(title = "VPP Flex Withdraw", businessType = BusinessType.UPDATE)
+    @PutMapping("/withdraw/{declarationId}")
+    public AjaxResult withdraw(@PathVariable Long declarationId)
+    {
+        return toAjax(flexService.withdraw(declarationId, getUsername()));
+    }
+
+    @PreAuthorize("@ss.hasPermi('vpp:flex:list')")
     @Log(title = "VPP Flex", businessType = BusinessType.DELETE)
-    @DeleteMapping("/{declarationId}")
+    @DeleteMapping("/{declarationId:\\d+}")
     public AjaxResult remove(@PathVariable Long declarationId)
     {
         return toAjax(flexService.remove(declarationId));

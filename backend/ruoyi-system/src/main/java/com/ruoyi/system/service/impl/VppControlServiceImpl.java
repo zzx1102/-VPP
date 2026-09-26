@@ -79,6 +79,7 @@ public class VppControlServiceImpl implements IVppControlService
         {
             plan.setItems(controlMapper.selectPlanItems(planId));
             fillParticipateDevices(plan);
+            fillItemDeviceLabels(plan);
             fillBuildNote(plan);
         }
         return plan;
@@ -309,6 +310,50 @@ public class VppControlServiceImpl implements IVppControlService
         return controlMapper.batchInsertPlanItems(items);
     }
 
+    @Override
+    @Transactional
+    public int updatePlanItemTargets(Long planId, List<VppControlPlanItem> items, String username)
+    {
+        VppControlPlan plan = controlMapper.selectPlanById(planId);
+        if (plan == null)
+        {
+            throw new ServiceException("调控计划不存在");
+        }
+        if (!"DRAFT".equals(plan.getStatus()))
+        {
+            throw new ServiceException("仅草稿计划可修改目标下调");
+        }
+        if (items == null || items.isEmpty())
+        {
+            throw new ServiceException("明细不能为空");
+        }
+        int n = 0;
+        for (VppControlPlanItem row : items)
+        {
+            if (row.getItemId() == null)
+            {
+                continue;
+            }
+            BigDecimal t = row.getTargetDownMw() != null ? row.getTargetDownMw() : BigDecimal.ZERO;
+            if (t.compareTo(BigDecimal.ZERO) < 0)
+            {
+                t = BigDecimal.ZERO;
+            }
+            t = t.setScale(3, RoundingMode.HALF_UP);
+            VppControlPlanItem upd = new VppControlPlanItem();
+            upd.setItemId(row.getItemId());
+            upd.setTargetDownMw(t);
+            n += controlMapper.updatePlanItemTarget(upd);
+        }
+        if (n == 0)
+        {
+            throw new ServiceException("没有可更新的明细行");
+        }
+        plan.setUpdateBy(username);
+        controlMapper.updatePlan(plan);
+        return n;
+    }
+
     /** 解析备注中的设备编码，或按计划明细户号加载设备台账，供详情「参与设备」展示 */
     private void fillParticipateDevices(VppControlPlan plan)
     {
@@ -395,6 +440,77 @@ public class VppControlServiceImpl implements IVppControlService
         if (!labels.isEmpty())
         {
             plan.setParticipateDevices(String.join("\u3001", labels));
+        }
+    }
+
+    /**
+     * 旧明细无 device_id 时：按备注/户号解析设备，单设备则填到明细行便于详情展示。
+     */
+    private void fillItemDeviceLabels(VppControlPlan plan)
+    {
+        if (plan == null || plan.getItems() == null || plan.getItems().isEmpty())
+        {
+            return;
+        }
+        boolean need = false;
+        for (VppControlPlanItem item : plan.getItems())
+        {
+            if (item.getDeviceId() == null && StringUtils.isEmpty(item.getDeviceName()))
+            {
+                need = true;
+                break;
+            }
+        }
+        if (!need)
+        {
+            return;
+        }
+        Map<Long, List<VppDevice>> byMeter = new HashMap<>();
+        String remark = plan.getRemark();
+        if (StringUtils.isNotEmpty(remark) && remark.startsWith("devices:"))
+        {
+            String part = remark.substring("devices:".length());
+            int semi = part.indexOf(';');
+            if (semi >= 0)
+            {
+                part = part.substring(0, semi);
+            }
+            for (String raw : part.split(","))
+            {
+                String code = raw != null ? raw.trim() : "";
+                if (code.isEmpty())
+                {
+                    continue;
+                }
+                VppDevice d = deviceMapper.checkDeviceCodeUnique(code);
+                if (d != null && d.getMeterId() != null)
+                {
+                    byMeter.computeIfAbsent(d.getMeterId(), k -> new ArrayList<>()).add(d);
+                }
+            }
+        }
+        for (VppControlPlanItem item : plan.getItems())
+        {
+            if (item.getDeviceId() != null || item.getMeterId() == null)
+            {
+                continue;
+            }
+            List<VppDevice> list = byMeter.get(item.getMeterId());
+            if (list == null || list.isEmpty())
+            {
+                list = deviceMapper.selectByMeterId(item.getMeterId());
+                if (list != null && !list.isEmpty())
+                {
+                    byMeter.put(item.getMeterId(), list);
+                }
+            }
+            if (list != null && list.size() == 1)
+            {
+                VppDevice d = list.get(0);
+                item.setDeviceId(d.getDeviceId());
+                item.setDeviceCode(d.getDeviceCode());
+                item.setDeviceName(d.getDeviceName());
+            }
         }
     }
 

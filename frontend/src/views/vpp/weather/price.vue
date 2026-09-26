@@ -30,14 +30,6 @@
       </el-form-item>
     </el-form>
 
-    <el-alert
-      :title="'电价驱动：HDD 采暖度日(<18℃) / CDD 制冷度日(>26℃) 抬升需求；日照与风速缓解电价；极端高低温附加溢价。指数 100 = 基准 ' + basePrice + ' 元/MWh。'"
-      type="info"
-      show-icon
-      :closable="false"
-      style="margin-bottom: 12px"
-    />
-
     <div class="driver-tips" v-if="driverTips.length">
       <div class="tip" v-for="(t, i) in driverTips" :key="i">{{ t }}</div>
     </div>
@@ -132,7 +124,6 @@ const city = ref('太原')
 const forecastDays = ref(7)
 const loadingFc = ref(false)
 const loadingHi = ref(false)
-const basePrice = ref(400)
 const fcDays = ref([])
 const fcSummary = ref({})
 const fcSource = ref('')
@@ -255,7 +246,6 @@ async function loadForecast() {
     fcDays.value = normalizeWeatherDays(d.days || [])
     fcSummary.value = d.summary || {}
     fcSource.value = d.source || ''
-    basePrice.value = d.basePrice || basePrice.value
     await nextTick()
     ensureCharts()
     renderForecast()
@@ -273,7 +263,6 @@ async function loadHistory() {
     hiSummary.value = d.summary || {}
     hiRange.value = (d.beginDate || '') + ' ~ ' + (d.endDate || '')
     drivers.value = d.drivers || {}
-    basePrice.value = d.basePrice || basePrice.value
     await nextTick()
     ensureCharts()
     renderHistory()

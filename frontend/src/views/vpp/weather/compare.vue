@@ -35,7 +35,7 @@
       <div class="kpi"><div class="k">MAE</div><div class="v">{{ fmt(compare.mae, 2) }} <small>元</small></div></div>
       <div class="kpi"><div class="k">MAPE</div><div class="v">{{ fmt(compare.mape, 2) }} <small>%</small></div></div>
       <div class="kpi"><div class="k">RMSE</div><div class="v">{{ fmt(compare.rmse, 2) }}</div></div>
-      <div class="kpi"><div class="k">峰时误差</div><div class="v">{{ fmt(compare.peakHourErr, 2) }}</div></div>
+      <div class="kpi"><div class="k">峰时调优误差</div><div class="v">{{ fmt(compare.peakHourErr, 2) }}</div></div>
       <div class="kpi"><div class="k">有效样本</div><div class="v">{{ compare.sampleHours ?? '-' }} <small>/ 96</small></div></div>
     </div>
 
@@ -56,7 +56,7 @@
     <el-card shadow="never" class="panel" style="margin-top: 12px">
       <template #header>
         <div class="panel-head">
-          <span>误差判断与 DeepSeek 讨论</span>
+          <span>调优误差判断与 DeepSeek 讨论</span>
           <div class="panel-actions">
             <el-button
               link
@@ -64,16 +64,16 @@
               :loading="chatting"
               :disabled="!aiReview || chatting"
               @click="confirmSaveKb"
-            >分析没问题，入库</el-button>
+            >误差调优</el-button>
             <el-button link type="primary" @click="clearChat" :disabled="!chatMessages.length">清空对话</el-button>
           </div>
         </div>
       </template>
       <div v-if="aiReview" class="ai-review review-seed">
-        <div class="review-label">当日误差判断</div>
+        <div class="review-label">当日调优误差判断</div>
         {{ aiReview }}
       </div>
-      <div v-else class="empty-hint" style="padding-bottom: 12px">点击「拉取并对比」或「AI 复盘」生成误差判断后，可在下方讨论原因对错。</div>
+      <div v-else class="empty-hint" style="padding-bottom: 12px">点击「拉取并对比」或「AI 复盘」生成调优误差判断后，可在下方讨论原因对错。</div>
 
       <div ref="chatListRef" class="chat-list">
         <div
@@ -94,14 +94,14 @@
           :rows="2"
           maxlength="800"
           show-word-limit
-          placeholder="例如：分析没问题 / 晚高峰误差大是因为新能源被低估，对不对？"
+          placeholder="例如：误差调优 / 晚高峰调优误差大是因为新能源被低估，对不对？"
           @keydown.enter.ctrl="sendChat"
         />
         <el-button type="primary" :loading="chatting" :disabled="!chatInput.trim()" @click="sendChat">
           发送
         </el-button>
       </div>
-      <div class="chat-tip">Ctrl + Enter 发送 · 说「分析没问题」即可把当日误差判断写入调控与电价知识库</div>
+      <div class="chat-tip">Ctrl + Enter 发送 · 点「误差调优」或说「分析没问题」即可把当日调优误差判断写入调控与电价知识库</div>
     </el-card>
 
     <el-card shadow="never" class="panel" style="margin-top: 12px" v-loading="loading">
@@ -112,7 +112,7 @@
         <el-table-column label="时点" prop="hour" width="80" align="center" />
         <el-table-column label="预测(CNY)" prop="forecast" align="center" />
         <el-table-column label="实际(CNY)" prop="actual" align="center" />
-        <el-table-column label="误差" prop="err" align="center" />
+        <el-table-column label="调优误差" prop="err" align="center" />
         <el-table-column label="电价指数" prop="index" align="center" />
       </el-table>
     </el-card>
@@ -289,13 +289,23 @@ function applyPayload(d) {
   zone.value = d.zone || 'SX-SPOT'
   marketLabel.value = d.marketLabel || (only ? '仅预测' : '山西现货 96 点')
   disclaimer.value = d.disclaimer || ''
-  aiReview.value = d.aiReview || c.aiReview || ''
+  aiReview.value = stripMd(d.aiReview || c.aiReview || '')
   if (d.city) city.value = d.city
   const key = chatSessionKey()
   if (key !== chatKey) {
     chatKey = key
     chatMessages.value = []
   }
+}
+
+function stripMd(text) {
+  if (!text) return ''
+  return String(text)
+    .replace(/\*\*/g, '')
+    .replace(/__/g, '')
+    .replace(/^#{1,6}\s*/gm, '')
+    .replace(/(?<!\*)\*([^*\n]+)\*(?!\*)/g, '$1')
+    .trim()
 }
 
 function onCityChange() {
@@ -308,10 +318,10 @@ function clearChat() {
   chatMessages.value = []
 }
 
-/** 一键确认：分析没问题 → 写入电价知识 */
+/** 一键确认：误差调优 → 写入电价知识 */
 async function confirmSaveKb() {
   if (!aiReview.value || chatting.value) return
-  chatInput.value = '分析没问题，可以写入知识库'
+  chatInput.value = '误差调优，写入知识库'
   await sendChat()
 }
 
@@ -337,7 +347,7 @@ async function sendChat() {
       history
     })
     const data = res.data || {}
-    const reply = data.reply || data.message || '（无回复）'
+    const reply = stripMd(data.reply || data.message || '（无回复）')
     chatMessages.value.push({ role: 'assistant', content: reply })
     if (data.kbSaved) {
       ElMessage.success(data.kbTitle
@@ -389,9 +399,9 @@ async function doRefresh() {
       } else if (only) {
         ElMessage.success(`已更新预测（${fc} 点）；今天及以后无实际，仅展示预测`)
       } else if (res.data?.aiSkipped) {
-        ElMessage.warning('对比已更新；DeepSeek 未配置，误差判断为占位说明')
+        ElMessage.warning('对比已更新；DeepSeek 未配置，调优误差判断为占位说明')
       } else if (res.data?.aiReview) {
-        ElMessage.success(`已更新对比（预测${fc}/实际${ac}点）并生成误差判断`)
+        ElMessage.success(`已更新对比（预测${fc}/实际${ac}点）并生成调优误差判断`)
       } else {
         ElMessage.success('已更新预测与山西 96 点对比')
       }
@@ -410,12 +420,12 @@ async function doReview() {
     const res = await reviewPriceDay({ tradeDate: tradeDate.value, city: city.value })
     applyPayload(res.data || {})
     if (res.data?.aiReview) {
-      aiReview.value = res.data.aiReview
+      aiReview.value = stripMd(res.data.aiReview)
     }
     if (res.data?.aiSkipped) {
-      ElMessage.warning('DeepSeek 未配置，已写入占位误差判断')
+      ElMessage.warning('DeepSeek 未配置，已写入占位调优误差判断')
     } else {
-      ElMessage.success('误差判断已更新')
+      ElMessage.success('调优误差判断已更新')
     }
     await nextTick()
     ensureChart()
