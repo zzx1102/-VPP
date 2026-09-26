@@ -61,7 +61,7 @@
                     :key="row.name + idx"
                     class="rank-row"
                     :class="{ on: activeSite === row.name }"
-                    @click="selectSite(row.name)"
+                    @click="selectSite(row.name, true)"
                   >
                     <i class="rank-no" :class="'r' + Math.min(idx + 1, 3)">{{ idx + 1 }}</i>
                     <div class="rank-main">
@@ -139,23 +139,71 @@
               <img class="p-zs" src="@/assets/threemaps/images/m-card/title-zs1.svg" alt="" />
               <div class="p-scan"><img src="@/assets/threemaps/images/m-card/saoguang.svg" alt="" /></div>
             </div>
-            <div class="map-glow"></div>
+            <div class="map-deco">
+              <div class="map-radar"></div>
+              <div class="map-grid"></div>
+              <div class="map-scan-line"></div>
+              <div class="map-glow map-glow-a"></div>
+              <div class="map-glow map-glow-b"></div>
+              <i class="map-corner map-corner-tl"></i>
+              <i class="map-corner map-corner-tr"></i>
+              <i class="map-corner map-corner-bl"></i>
+              <i class="map-corner map-corner-br"></i>
+            </div>
             <div ref="mapRef" class="map-chart"></div>
+            <div class="map-legend">
+              <div class="map-legend-title">资源类型</div>
+              <div class="map-legend-row">
+                <div v-for="item in mapLegendItems" :key="item.tag" class="map-legend-item">
+                  <span
+                    class="map-legend-dot"
+                    :style="{ background: item.color, boxShadow: `0 0 8px ${item.color}` }"
+                  ></span>
+                  <span class="map-legend-text">{{ item.label }}</span>
+                </div>
+              </div>
+            </div>
             <transition name="card-fade">
               <div
                 class="site-card"
-                v-if="currentSite && cardVisible"
-                :key="currentSite.name"
+                v-if="activeCluster && cardVisible"
+                :key="activeCluster.key"
                 :style="cardStyle"
+                @mouseenter="onCardMouseenter"
+                @mouseleave="onCardMouseleave"
               >
-                <div class="sc-pic" :style="{ background: currentSite.bg }">
-                  <strong>{{ currentSite.name }}</strong>
-                  <span>{{ currentSite.desc }}</span>
+                <button
+                  v-if="cardPinned"
+                  type="button"
+                  class="sc-close"
+                  title="关闭"
+                  @click="closeClusterCard"
+                >×</button>
+                <div class="sc-pic sc-pic-cluster" :style="{ background: activeCluster.bg }">
+                  <div class="sc-accent" :style="{ background: activeCluster.color }"></div>
+                  <strong>{{ activeCluster.city }}</strong>
+                  <span class="sc-meter">户号 <b>{{ activeCluster.count }}</b> 个</span>
+                  <span class="sc-cap">聚合容量 <b>{{ activeCluster.aggMw.toFixed(2) }}</b> MW</span>
+                  <div v-if="activeCluster.typeTags?.length" class="sc-type-pills">
+                    <span
+                      v-for="tag in activeCluster.typeTags"
+                      :key="tag"
+                      class="sc-type-pill"
+                    >{{ tag }}</span>
+                  </div>
                 </div>
-                <div class="sc-grid">
-                  <div v-for="m in currentSite.metrics" :key="m.k">
-                    <label>{{ m.k }}</label>
-                    <b>{{ m.v }}</b>
+                <div class="sc-cluster-list">
+                  <div
+                    v-for="s in activeCluster.sites"
+                    :key="s.name"
+                    class="sc-cluster-item"
+                    :class="{ on: activeSite === s.name }"
+                    @click="selectSite(s.name, true)"
+                  >
+                    <i class="sc-type-badge">{{ s.short }}</i>
+                    <b>{{ s.name }}</b>
+                    <span>{{ s.subLabel }}</span>
+                    <em>{{ (s.aggMw || 0).toFixed(2) }} MW</em>
                   </div>
                 </div>
               </div>
@@ -274,7 +322,11 @@ let timer = null
 const nowText = ref('')
 const isFull = ref(false)
 const activeSite = ref('工业负荷')
+const activeCluster = ref(null)
+const cityClusters = ref([])
 const cardVisible = ref(false)
+const cardPinned = ref(false)
+const cardHover = ref(false)
 const cardPos = ref({ left: 420, top: 120 })
 const stageStyle = ref({})
 const DESIGN_W = 1920
@@ -381,8 +433,207 @@ const fallbackSites = [
 const sites = ref([...fallbackSites])
 const siteCoords = reactive({})
 
+let clusterByKey = {}
+let hideCardTimer = null
+
+const clusterTypeColors = {
+  LOAD: '#1ec8ff',
+  PV: '#3dff9a',
+  STORAGE: '#3cb889',
+  CHARGE: '#f5c542'
+}
+
+const clusterTypeBgs = {
+  LOAD: typeMeta.LOAD.bg,
+  PV: typeMeta.PV.bg,
+  STORAGE: typeMeta.STORAGE.bg,
+  CHARGE: typeMeta.CHARGE.bg
+}
+
+const mapLegendItems = Object.keys(clusterTypeColors).map(tag => ({
+  tag,
+  label: typeMeta[tag]?.label || tag,
+  color: clusterTypeColors[tag]
+}))
+
+function dominantClusterTag(sites) {
+  const counts = {}
+  ;(sites || []).forEach(s => {
+    counts[s.tag] = (counts[s.tag] || 0) + 1
+  })
+  return Object.entries(counts).sort((a, b) => b[1] - a[1])[0]?.[0] || 'LOAD'
+}
+
+function buildTypeTags(sites) {
+  const seen = new Set()
+  const labels = []
+  ;(sites || []).forEach(s => {
+    const label = typeMeta[s.tag]?.label || s.tag
+    if (!seen.has(label)) {
+      seen.add(label)
+      labels.push(label)
+    }
+  })
+  return labels
+}
+
+// 仅调整标签方位，不移动点位坐标
+const cityLabelLayout = {
+  '太原': { labelPos: 'top' },
+  '阳泉': { labelPos: 'right' },
+  '晋中': { labelPos: 'left' },
+  '忻州': { labelPos: 'top' },
+  '吕梁': { labelPos: 'left' }
+}
+
+function regionAreaColor(city, has, t, idx) {
+  const shift = (idx % 4) * 5
+  if (has) {
+    return {
+      type: 'radial', x: 0.45, y: 0.38, r: 0.92,
+      colorStops: [
+        { offset: 0, color: `rgba(${56 + Math.round(t * 18)}, ${150 + Math.round(t * 28)}, ${228 + Math.round(t * 12)}, 0.88)` },
+        { offset: 0.65, color: `rgba(${32 + Math.round(t * 12)}, ${98 + Math.round(t * 20)}, ${168 + Math.round(t * 10)}, 0.78)` },
+        { offset: 1, color: 'rgba(18, 62, 118, 0.72)' }
+      ]
+    }
+  }
+  return {
+    type: 'radial', x: 0.45, y: 0.4, r: 0.9,
+    colorStops: [
+      { offset: 0, color: `rgba(${36 + shift}, ${112 + shift}, ${188 + shift}, 0.76)` },
+      { offset: 0.6, color: `rgba(${26 + shift}, ${82 + shift}, ${148 + shift}, 0.7)` },
+      { offset: 1, color: 'rgba(16, 52, 98, 0.64)' }
+    ]
+  }
+}
+
+const MAP_HUB_CITY = '太原'
+
+function buildCityLabelNodes() {
+  return Object.keys(cityCoords).map(city => ({
+    name: city,
+    value: [...cityCoords[city]]
+  }))
+}
+
+/** 相邻地市之间的淡色辅助连线，填充底图层次 */
+function buildRegionMeshLines() {
+  const cities = Object.keys(cityCoords)
+  const lines = []
+  for (let i = 0; i < cities.length; i++) {
+    for (let j = i + 1; j < cities.length; j++) {
+      const a = cityCoords[cities[i]]
+      const b = cityCoords[cities[j]]
+      const d = Math.hypot(a[0] - b[0], a[1] - b[1])
+      if (d < 1.65) {
+        lines.push({ coords: [a, b] })
+      }
+    }
+  }
+  return lines
+}
+
+/** 以太原为枢纽，向有资源的地市发射淡粒子流线 */
+function buildHubFlowLines(clusters) {
+  const hub = cityCoords[MAP_HUB_CITY]
+  if (!hub) return []
+  return (clusters || [])
+    .filter(c => c.city !== MAP_HUB_CITY)
+    .map(c => {
+      const target = cityCoords[c.city] || c.coord
+      const dx = target[0] - hub[0]
+      const dy = target[1] - hub[1]
+      const sign = dx >= 0 ? 1 : -1
+      return {
+        coords: [hub, target],
+        lineStyle: {
+          curveness: Math.min(0.26, Math.max(0.1, 0.14 + Math.abs(dy) * 0.012 * sign))
+        }
+      }
+    })
+}
+
+function buildMapRegionStyles(clusters) {
+  const aggByCity = {}
+  let maxAgg = 0.001
+  ;(clusters || []).forEach(c => {
+    aggByCity[c.city] = c.aggMw
+    maxAgg = Math.max(maxAgg, c.aggMw)
+  })
+  return Object.keys(cityCoords).map((city, idx) => {
+    const agg = aggByCity[city] || 0
+    const has = agg > 0
+    const t = has ? agg / maxAgg : 0
+    return {
+      name: `${city}市`,
+      itemStyle: {
+        areaColor: regionAreaColor(city, has, t, idx),
+        borderColor: has ? `rgba(100, 240, 255, ${0.45 + t * 0.2})` : 'rgba(64, 210, 255, 0.34)',
+        borderWidth: has ? 1.1 : 0.9
+      },
+      emphasis: {
+        itemStyle: {
+          areaColor: 'rgba(48, 220, 255, 0.34)',
+          borderColor: 'rgba(120, 240, 255, 0.75)',
+          borderWidth: 1.2
+        }
+      }
+    }
+  })
+}
+
 // 全局序号计数器：同一城市多个户号按出现顺序在基点周围错开，避免完全重叠
 const _cityIndex = {}
+function resolveCityFromText(text) {
+  for (const city of Object.keys(cityCoords)) {
+    if (text.includes(city)) return city
+  }
+  return null
+}
+
+function resolveCity(meter) {
+  const addr = (meter.address || '') + (meter.meterName || '')
+  return resolveCityFromText(addr) || '其他'
+}
+
+function buildCityClusters(list) {
+  const groups = {}
+  ;(list || []).forEach(s => {
+    const city = s.city || '其他'
+    if (!groups[city]) groups[city] = []
+    groups[city].push(s)
+  })
+  return Object.entries(groups).map(([city, sites]) => {
+    const sorted = [...sites].sort((a, b) => (b.score || 0) - (a.score || 0))
+    const base = cityCoords[city]
+    const coord = base
+      ? [...base]
+      : [
+        sorted.reduce((sum, s) => sum + s.coord[0], 0) / sorted.length,
+        sorted.reduce((sum, s) => sum + s.coord[1], 0) / sorted.length
+      ]
+    const aggMw = sorted.reduce((sum, s) => sum + (s.aggMw || 0), 0)
+    const count = sorted.length
+    const dominantTag = dominantClusterTag(sorted)
+    return {
+      key: `cluster:${city}`,
+      city,
+      name: `${city} · ${count}`,
+      coord,
+      count,
+      sites: sorted,
+      aggMw,
+      dominantTag,
+      color: clusterTypeColors[dominantTag] || clusterTypeColors.LOAD,
+      bg: clusterTypeBgs[dominantTag] || clusterTypeBgs.LOAD,
+      typeTags: buildTypeTags(sorted),
+      labelPos: cityLabelLayout[city]?.labelPos || (coord[0] > 113.2 ? 'left' : 'right'),
+      size: Math.max(18, Math.min(40, aggMw * 14 + count * 5 + 14))
+    }
+  }).sort((a, b) => b.count - a.count || b.aggMw - a.aggMw)
+}
+
 function _nextCityOffset(city, stepDeg = 0.18) {
   const i = (_cityIndex[city] = (_cityIndex[city] || 0) + 1)
   // 行列散布：以 0.18° ≈ ~20km 为一个网格
@@ -433,8 +684,10 @@ function siteCategory(tag) {
 }
 
 function buildSitesFromMeters(meters) {
+  Object.keys(_cityIndex).forEach(k => delete _cityIndex[k])
   const list = (meters || []).map((m, idx) => {
     const meta = typeMeta[m.resourceType] || typeMeta.LOAD
+    const city = resolveCity(m)
     const coord = resolveCoord(m)
     const agg = Number(m.aggregateMw || m.ratedMw || 0)
     const down = Number(m.maxDownMw || 0)
@@ -453,6 +706,7 @@ function buildSitesFromMeters(meters) {
       subKey: sub.key,
       subLabel: sub.label,
       customerName: m.customerName || '',
+      city,
       desc: (m.customerName || '') + ' · ' + (m.address || meta.label),
       coord,
       size: Math.max(12, Math.min(32, agg * 18 + 10)),
@@ -499,14 +753,12 @@ const rankRows = computed(() => {
   }))
 })
 
-function syncSiteCoords(list) {
+function syncClusterCoords(clusters) {
   Object.keys(siteCoords).forEach(k => delete siteCoords[k])
-  list.forEach(s => {
-    if (s.coord) siteCoords[s.name] = s.coord
+  ;(clusters || []).forEach(c => {
+    if (c.coord) siteCoords[c.key] = c.coord
   })
 }
-
-const currentSite = computed(() => sites.value.find(s => s.name === activeSite.value) || sites.value[0])
 
 const progresses = ref([
   { name: '今日调控完成率', pct: 72 },
@@ -585,8 +837,33 @@ function pad6(n) {
   return String(Math.max(0, Math.floor(Number(n) || 0))).padStart(6, '0').slice(-6).split('')
 }
 
-function selectSite(name) {
+function findClusterBySite(siteName) {
+  const site = sites.value.find(s => s.name === siteName)
+  if (!site) return null
+  const key = `cluster:${site.city}`
+  if (clusterByKey[key]) return clusterByKey[key]
+  return cityClusters.value.find(c => c.city === site.city) || null
+}
+
+function highlightCluster(clusterKey) {
+  if (!mapChart) return
+  mapChart.dispatchAction({ type: 'downplay', seriesIndex: 4 })
+  if (clusterKey) {
+    mapChart.dispatchAction({ type: 'highlight', seriesIndex: 4, name: clusterKey })
+  }
+}
+
+function selectSite(name, pinCard = false) {
   activeSite.value = name
+  const cluster = findClusterBySite(name)
+  if (!cluster) return
+  activeCluster.value = cluster
+  cardVisible.value = true
+  if (pinCard) cardPinned.value = true
+  nextTick(() => {
+    positionCardNear(cluster.key)
+    highlightCluster(cluster.key)
+  })
 }
 
 function positionCardNear(name, eventPixel) {
@@ -784,15 +1061,53 @@ function mapEventPixel(params) {
   return null
 }
 
-function showSiteCard(name, pixel) {
-  if (!name || !sites.value.some(s => s.name === name)) return
-  activeSite.value = name
+function showClusterCard(clusterKey, pixel, pin = false) {
+  const cluster = clusterByKey[clusterKey]
+  if (!cluster) return
+  cancelHideCard()
+  activeCluster.value = cluster
+  if (cluster.sites?.length && !cluster.sites.some(s => s.name === activeSite.value)) {
+    activeSite.value = cluster.sites[0].name
+  }
   cardVisible.value = true
-  nextTick(() => positionCardNear(name, pixel))
+  if (pin) cardPinned.value = true
+  highlightCluster(clusterKey)
+  nextTick(() => positionCardNear(clusterKey, pixel))
 }
 
 function hideSiteCard() {
   cardVisible.value = false
+  activeCluster.value = null
+  cardPinned.value = false
+  highlightCluster(null)
+}
+
+function closeClusterCard() {
+  hideSiteCard()
+}
+
+function cancelHideCard() {
+  if (hideCardTimer) {
+    clearTimeout(hideCardTimer)
+    hideCardTimer = null
+  }
+}
+
+function scheduleHideCard() {
+  cancelHideCard()
+  hideCardTimer = setTimeout(() => {
+    if (!cardPinned.value && !cardHover.value) hideSiteCard()
+  }, 160)
+}
+
+function onCardMouseenter() {
+  cardHover.value = true
+  cancelHideCard()
+}
+
+function onCardMouseleave() {
+  cardHover.value = false
+  if (!cardPinned.value) scheduleHideCard()
 }
 
 function bindMapInteraction() {
@@ -803,33 +1118,45 @@ function bindMapInteraction() {
   mapChart.off('georoam')
   mapChart.on('mouseover', params => {
     if (params.seriesType !== 'effectScatter' && params.componentSubType !== 'effectScatter') return
-    showSiteCard(params.name, mapEventPixel(params))
+    showClusterCard(params.name, mapEventPixel(params))
   })
   mapChart.on('mouseout', params => {
     if (params.seriesType !== 'effectScatter' && params.componentSubType !== 'effectScatter') return
-    hideSiteCard()
+    if (!cardPinned.value) scheduleHideCard()
+  })
+  mapChart.on('click', params => {
+    if (params.seriesType !== 'effectScatter' && params.componentSubType !== 'effectScatter') return
+    showClusterCard(params.name, mapEventPixel(params), true)
   })
   mapChart.on('globalout', () => {
-    hideSiteCard()
+    if (!cardPinned.value && !cardHover.value) scheduleHideCard()
   })
   mapChart.on('georoam', () => {
-    if (cardVisible.value && activeSite.value) {
-      positionCardNear(activeSite.value)
+    if (cardVisible.value && activeCluster.value) {
+      positionCardNear(activeCluster.value.key)
     }
   })
 }
 
 function renderShanxiMap() {
   initCharts()
-  const list = sites.value || []
-  const nodes = list.map(s => ({
-    name: s.name,
-    value: [s.coord[0], s.coord[1], s.size || 18]
+  const clusters = cityClusters.value.length ? cityClusters.value : buildCityClusters(sites.value || [])
+  clusterByKey = Object.fromEntries(clusters.map(c => [c.key, c]))
+  const regionStyles = buildMapRegionStyles(clusters)
+  const flowLines = buildHubFlowLines(clusters)
+  const meshLines = buildRegionMeshLines()
+  const nodes = clusters.map(c => ({
+    name: c.key,
+    value: [c.coord[0], c.coord[1], c.size || 20],
+    cityLabel: c.city,
+    dotColor: c.color,
+    itemStyle: {
+      color: c.color,
+      shadowBlur: 12,
+      shadowColor: `${c.color}77`
+    },
+    label: { position: c.labelPos || 'right' }
   }))
-  const lineData = []
-  for (let i = 0; i < nodes.length - 1; i++) {
-    lineData.push({ coords: [nodes[i].value.slice(0, 2), nodes[i + 1].value.slice(0, 2)] })
-  }
   mapChart.setOption({
     backgroundColor: 'transparent',
     geo: {
@@ -839,66 +1166,138 @@ function renderShanxiMap() {
       scaleLimit: { min: 0.6, max: 8 },
       layoutCenter: ['50%', '52%'],
       layoutSize: '96%',
-      label: {
-        show: true,
-        color: 'rgba(180, 210, 235, .55)',
-        fontSize: 13
-      },
+      regions: regionStyles,
+      label: { show: false },
       itemStyle: {
-        areaColor: {
-          type: 'radial', x: 0.5, y: 0.5, r: 0.8,
-          colorStops: [
-            { offset: 0, color: 'rgba(28,110,190,.72)' },
-            { offset: 1, color: 'rgba(8,36,78,.62)' }
-          ]
-        },
-        borderColor: 'rgba(48,220,255,.35)',
-        borderWidth: 0.8,
-        shadowColor: 'rgba(48,220,255,.28)',
-        shadowBlur: 22
+        areaColor: regionAreaColor('_', false, 0, 0),
+        borderColor: 'rgba(64, 210, 255, 0.34)',
+        borderWidth: 0.9,
+        shadowColor: 'rgba(30, 180, 255, 0.28)',
+        shadowBlur: 14
       },
       emphasis: {
+        label: { show: false },
         itemStyle: {
-          areaColor: 'rgba(48,220,255,.32)',
-          shadowBlur: 28,
-          shadowColor: 'rgba(48,220,255,.45)'
-        },
-        label: { show: true, color: '#e8f6ff', fontSize: 14 }
+          areaColor: 'rgba(48, 220, 255, 0.32)',
+          borderColor: 'rgba(120, 240, 255, 0.7)',
+          shadowBlur: 18,
+          shadowColor: 'rgba(48, 220, 255, 0.35)'
+        }
       }
     },
     series: [
       {
         type: 'lines',
         coordinateSystem: 'geo',
+        zlevel: 0,
+        silent: true,
+        data: meshLines,
+        lineStyle: {
+          color: 'rgba(56, 190, 255, 0.14)',
+          width: 0.7,
+          curveness: 0.08,
+          opacity: 0.8
+        }
+      },
+      {
+        type: 'scatter',
+        coordinateSystem: 'geo',
+        zlevel: 4,
+        silent: true,
+        symbol: 'circle',
+        symbolSize: 0,
+        data: buildCityLabelNodes(),
+        label: {
+          show: true,
+          formatter: '{b}',
+          position: 'inside',
+          color: 'rgba(210, 236, 255, 0.88)',
+          fontSize: 13,
+          fontWeight: 600,
+          textBorderColor: 'rgba(0, 16, 36, 0.85)',
+          textBorderWidth: 2
+        },
+        emphasis: {
+          scale: false,
+          label: {
+            show: true,
+            color: '#fff',
+            fontSize: 14,
+            fontWeight: 700
+          }
+        },
+        tooltip: { show: false }
+      },
+      {
+        type: 'lines',
+        coordinateSystem: 'geo',
         zlevel: 1,
-        effect: { show: true, period: 4, trailLength: 0.6, color: '#9ae6ff', symbolSize: 3.5 },
-        lineStyle: { color: 'rgba(80,210,255,.28)', width: 1.2, curveness: 0.28 },
-        data: lineData
+        silent: true,
+        data: flowLines,
+        effect: {
+          show: flowLines.length > 0,
+          period: 4,
+          trailLength: 0.55,
+          constantSpeed: 45,
+          symbol: 'circle',
+          symbolSize: 4.5,
+          color: '#9ae6ff',
+          shadowBlur: 6,
+          shadowColor: 'rgba(154, 230, 255, 0.85)',
+          loop: true
+        },
+        lineStyle: {
+          color: 'rgba(80, 220, 255, 0.42)',
+          width: 1.4,
+          curveness: 0.18,
+          opacity: 0.85,
+          shadowColor: 'rgba(48, 200, 255, 0.35)',
+          shadowBlur: 4
+        }
+      },
+      {
+        type: 'scatter',
+        coordinateSystem: 'geo',
+        zlevel: 2,
+        silent: true,
+        data: nodes,
+        symbolSize: v => Math.max(16, v[2] / 1.2),
+        itemStyle: {
+          color: p => p.data?.dotColor || '#30dcff',
+          opacity: 0.12,
+          shadowBlur: 12,
+          shadowColor: 'rgba(48, 220, 255, 0.22)'
+        }
       },
       {
         type: 'effectScatter',
         coordinateSystem: 'geo',
-        zlevel: 2,
-        data: nodes.map(n => ({ name: n.name, value: n.value })),
-        symbolSize: v => Math.max(14, v[2] / 1.35),
-        rippleEffect: { brushType: 'stroke', scale: 4, period: 2.6 },
-        itemStyle: {
-          color: '#4ecf9a',
-          shadowBlur: 8,
-          shadowColor: 'rgba(78,207,154,.4)'
+        zlevel: 3,
+        data: nodes,
+        symbol: 'circle',
+        symbolSize: v => Math.max(10, v[2] / 1.65),
+        rippleEffect: { brushType: 'stroke', scale: 2.2, period: 4, number: 1 },
+        label: { show: false },
+        emphasis: {
+          scale: 1.2,
+          itemStyle: {
+            shadowBlur: 22,
+            borderColor: '#fff',
+            borderWidth: 1.5
+          }
         },
-        label: {
+        tooltip: {
           show: true,
-          formatter: '{b}',
-          position: 'right',
-          color: '#e8f0f8',
-          fontSize: 15,
-          fontWeight: 600,
-          textBorderColor: 'rgba(0,16,36,.85)',
-          textBorderWidth: 2
-        },
-        emphasis: { scale: true },
-        tooltip: { show: false }
+          backgroundColor: 'rgba(4, 20, 45, 0.92)',
+          borderColor: '#1ec8ff',
+          textStyle: { color: '#d7ecff', fontSize: 13 },
+          formatter: p => {
+            const c = clusterByKey[p.name]
+            if (!c) return ''
+            const types = (c.typeTags || []).join(' · ')
+            return `<strong>${c.city}</strong><br/>户号：${c.count} 个<br/>聚合容量：${c.aggMw.toFixed(2)} MW${types ? '<br/>' + types : ''}`
+          }
+        }
       }
     ]
   }, true)
@@ -998,7 +1397,8 @@ function loadData() {
 
     const built = buildSitesFromMeters(d.meters || [])
     sites.value = built
-    syncSiteCoords(built)
+    cityClusters.value = buildCityClusters(built)
+    syncClusterCoords(cityClusters.value)
     if (!built.some(x => x.name === activeSite.value)) {
       activeSite.value = built[0]?.name || ''
     }
@@ -1530,21 +1930,171 @@ onBeforeUnmount(() => {
 .map-panel {
   flex: 1;
   padding: 0;
+  position: relative;
+  overflow: hidden;
 }
-.map-glow {
+.map-deco {
   pointer-events: none;
   position: absolute;
-  left: 50%; top: 52%;
-  width: 70%; height: 70%;
-  transform: translate(-50%, -50%);
-  background: radial-gradient(circle, rgba(48, 220, 255, 0.18), transparent 68%);
+  left: 8px;
+  right: 8px;
+  top: 40px;
+  bottom: 8px;
   z-index: 0;
 }
+.map-radar {
+  position: absolute;
+  left: 50%;
+  top: 52%;
+  width: 78%;
+  height: 78%;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  border: 1px solid rgba(48, 200, 255, 0.1);
+  box-shadow:
+    0 0 0 28px rgba(48, 200, 255, 0.03),
+    0 0 0 56px rgba(48, 200, 255, 0.02),
+    inset 0 0 40px rgba(30, 160, 255, 0.06);
+}
+.map-radar::before,
+.map-radar::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  border-radius: 50%;
+  border: 1px dashed rgba(48, 200, 255, 0.12);
+  transform: translate(-50%, -50%);
+}
+.map-radar::before {
+  width: 62%;
+  height: 62%;
+}
+.map-radar::after {
+  width: 42%;
+  height: 42%;
+}
+.map-grid {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(48, 220, 255, 0.06) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(48, 220, 255, 0.06) 1px, transparent 1px);
+  background-size: 32px 32px;
+  mask-image: radial-gradient(ellipse 80% 75% at 50% 52%, #000 15%, transparent 80%);
+}
+.map-scan-line {
+  position: absolute;
+  left: 8%;
+  right: 8%;
+  top: 42%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(80, 230, 255, 0.35), transparent);
+  box-shadow: 0 0 12px rgba(48, 220, 255, 0.25);
+  animation: mapScan 6s ease-in-out infinite;
+  opacity: 0.55;
+}
+@keyframes mapScan {
+  0%, 100% { transform: translateY(-38%); opacity: 0.2; }
+  50% { transform: translateY(38%); opacity: 0.65; }
+}
+.map-glow {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(2px);
+}
+.map-glow-a {
+  left: 50%;
+  top: 50%;
+  width: 68%;
+  height: 68%;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(circle, rgba(48, 220, 255, 0.22), transparent 68%);
+}
+.map-glow-b {
+  left: 38%;
+  top: 42%;
+  width: 32%;
+  height: 32%;
+  background: radial-gradient(circle, rgba(61, 255, 154, 0.14), transparent 70%);
+  animation: mapGlowDrift 8s ease-in-out infinite alternate;
+}
+@keyframes mapGlowDrift {
+  from { transform: translate(0, 0); opacity: 0.7; }
+  to { transform: translate(24px, -16px); opacity: 1; }
+}
+.map-corner {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  border-color: rgba(72, 220, 255, 0.55);
+  border-style: solid;
+}
+.map-corner-tl { left: 0; top: 0; border-width: 2px 0 0 2px; }
+.map-corner-tr { right: 0; top: 0; border-width: 2px 2px 0 0; }
+.map-corner-bl { left: 0; bottom: 0; border-width: 0 0 2px 2px; }
+.map-corner-br { right: 0; bottom: 0; border-width: 0 2px 2px 0; }
 .map-chart {
   position: absolute;
   left: 8px; right: 8px;
   top: 40px; bottom: 8px;
   z-index: 1;
+}
+.map-legend {
+  position: absolute;
+  right: 14px;
+  bottom: 12px;
+  left: auto;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 14px 12px;
+  min-width: 124px;
+  box-sizing: border-box;
+  border-radius: 10px;
+  border: 1px solid rgba(48, 220, 255, 0.22);
+  background: linear-gradient(145deg, rgba(8, 24, 52, 0.9), rgba(4, 14, 34, 0.85));
+  backdrop-filter: blur(12px);
+  box-shadow: 0 8px 24px rgba(0, 10, 30, 0.35), inset 0 1px 0 rgba(120, 220, 255, 0.08);
+  pointer-events: none;
+}
+.map-legend-title {
+  width: 100%;
+  text-align: left;
+  font-size: 13px;
+  letter-spacing: 0.12em;
+  color: rgba(158, 203, 255, 0.72);
+  padding-bottom: 6px;
+  border-bottom: 1px solid rgba(48, 220, 255, 0.14);
+}
+.map-legend-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+}
+.map-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  flex-shrink: 0;
+}
+.map-legend-dot {
+  display: block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.map-legend-text {
+  display: block;
+  font-size: 14px;
+  line-height: 1.25;
+  color: #eaf8ff;
+  white-space: nowrap;
 }
 
 .gallery {
@@ -1860,20 +2410,58 @@ onBeforeUnmount(() => {
 .site-card {
   position: absolute;
   z-index: 8;
-  width: 280px;
-  background: rgba(6, 18, 40, 0.78);
-  border: 1px solid rgba(48, 220, 255, 0.2);
-  border-radius: 12px;
-  backdrop-filter: blur(14px);
-  box-shadow: 0 14px 36px rgba(0, 12, 40, 0.45), 0 0 24px rgba(48, 220, 255, 0.08);
+  width: 288px;
+  background: linear-gradient(160deg, rgba(8, 22, 48, 0.92), rgba(4, 14, 34, 0.88));
+  border: 1px solid rgba(48, 220, 255, 0.28);
+  border-radius: 14px;
+  backdrop-filter: blur(16px);
+  box-shadow:
+    0 18px 40px rgba(0, 10, 32, 0.5),
+    0 0 32px rgba(48, 220, 255, 0.1),
+    inset 0 1px 0 rgba(120, 220, 255, 0.1);
   overflow: hidden;
 }
 .sc-pic {
-  padding: 12px 14px;
-  border-bottom: 1px solid rgba(48, 220, 255, 0.12);
+  position: relative;
+  padding: 14px 16px 12px;
+  border-bottom: 1px solid rgba(48, 220, 255, 0.14);
 }
-.sc-pic strong { display: block; color: #fff; font-size: 18px; margin-bottom: 4px; }
+.sc-accent {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 3px;
+  opacity: 0.9;
+}
+.sc-pic strong {
+  display: block;
+  color: #fff;
+  font-size: 20px;
+  font-weight: 700;
+  margin-bottom: 6px;
+  letter-spacing: 0.04em;
+  text-shadow: 0 0 16px rgba(48, 220, 255, 0.25);
+}
 .sc-pic span { font-size: 14px; color: rgba(196, 243, 254, 0.7); }
+.sc-meter {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 14px;
+  color: rgba(196, 243, 254, 0.82);
+}
+.sc-meter b {
+  font-family: var(--digit-font);
+  font-size: 16px;
+  color: #9ae6ff;
+  font-weight: 700;
+}
+.sc-cap b {
+  font-family: var(--digit-font);
+  font-size: 16px;
+  color: var(--mint);
+  font-weight: 700;
+}
 .sc-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -1886,6 +2474,109 @@ onBeforeUnmount(() => {
   color: var(--mint);
   font-weight: 700;
   font-family: var(--digit-font);
+}
+.sc-pic-cluster {
+  background: linear-gradient(145deg, rgba(10, 42, 72, 0.95) 0%, rgba(26, 111, 168, 0.88) 55%, rgba(22, 74, 138, 0.92) 100%);
+}
+.sc-type-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+.sc-type-pill {
+  font-size: 11px;
+  color: rgba(196, 243, 254, 0.85);
+  padding: 2px 8px;
+  border-radius: 10px;
+  border: 1px solid rgba(48, 220, 255, 0.22);
+  background: rgba(4, 16, 36, 0.35);
+}
+.sc-close {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 2;
+  width: 22px;
+  height: 22px;
+  border: 1px solid rgba(48, 220, 255, 0.25);
+  border-radius: 50%;
+  background: rgba(4, 16, 36, 0.65);
+  color: #c5e3ff;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+.sc-close:hover {
+  border-color: rgba(48, 220, 255, 0.55);
+  color: #fff;
+}
+.sc-cluster-list {
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 8px 10px 12px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(48, 220, 255, 0.25) transparent;
+}
+.sc-cluster-item {
+  display: grid;
+  grid-template-columns: 28px 1fr auto;
+  grid-template-rows: auto auto;
+  gap: 2px 8px;
+  padding: 9px 10px;
+  margin-bottom: 5px;
+  border-radius: 10px;
+  border: 1px solid rgba(48, 220, 255, 0.12);
+  background: linear-gradient(135deg, rgba(8, 28, 58, 0.55), rgba(6, 20, 44, 0.4));
+  cursor: pointer;
+  transition: border-color .2s, background .2s, transform .2s, box-shadow .2s;
+}
+.sc-cluster-item:hover,
+.sc-cluster-item.on {
+  border-color: rgba(48, 220, 255, 0.42);
+  background: linear-gradient(135deg, rgba(20, 60, 110, 0.62), rgba(12, 40, 78, 0.5));
+  box-shadow: 0 0 14px rgba(48, 220, 255, 0.12);
+  transform: translateX(2px);
+}
+.sc-type-badge {
+  grid-column: 1;
+  grid-row: 1 / span 2;
+  align-self: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  background: rgba(30, 200, 255, 0.14);
+  border: 1px solid rgba(48, 220, 255, 0.28);
+  color: #b8ecff;
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 700;
+  line-height: 22px;
+  text-align: center;
+}
+.sc-cluster-item b {
+  grid-column: 2;
+  font-size: 14px;
+  color: #e8f6ff;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sc-cluster-item span {
+  grid-column: 2;
+  font-size: 12px;
+  color: rgba(196, 243, 254, 0.55);
+}
+.sc-cluster-item em {
+  grid-column: 3;
+  grid-row: 1 / span 2;
+  align-self: center;
+  font-size: 14px;
+  color: var(--mint);
+  font-style: normal;
+  font-family: var(--digit-font);
+  font-weight: 700;
 }
 .card-fade-enter-active, .card-fade-leave-active { transition: all .35s ease; }
 .card-fade-enter-from, .card-fade-leave-to { opacity: 0; transform: translateY(8px); }
