@@ -165,6 +165,7 @@ function renderForecast() {
   const labels = fcDays.value.map(d => d.date)
   fcChart.setOption({
     backgroundColor: 'transparent',
+    animation: false,
     tooltip: { trigger: 'axis' },
     legend: { data: ['最高温', '最低温', '估测电价'], textStyle: { color: '#8fb7e6' } },
     grid: { left: 48, right: 48, top: 40, bottom: 28 },
@@ -183,13 +184,15 @@ function renderForecast() {
 
 function renderHistory() {
   if (!hiChart || !tempChart || !renewChart) return
-  const days = hiDays.value
+  // 近一年点太多，图表降采样减少卡顿（KPI 仍用全量汇总）
+  const days = downsampleDays(hiDays.value, 90)
   const labels = days.map(d => d.date)
   const index = days.map(d => d.priceIndex)
   const price = days.map(d => d.estPrice)
 
   hiChart.setOption({
     backgroundColor: 'transparent',
+    animation: false,
     tooltip: { trigger: 'axis' },
     legend: { data: ['电价指数', '估测电价'], textStyle: { color: '#8fb7e6' } },
     grid: { left: 48, right: 48, top: 40, bottom: 28 },
@@ -200,13 +203,14 @@ function renderHistory() {
       { type: 'value', name: '元', nameTextStyle: { color: '#8fb7e6' }, ...axis() }
     ],
     series: [
-      { name: '电价指数', type: 'line', showSymbol: false, data: index, itemStyle: { color: '#d4a84b' }, areaStyle: { color: 'rgba(212,168,75,.12)' } },
-      { name: '估测电价', type: 'line', yAxisIndex: 1, showSymbol: false, data: price, itemStyle: { color: '#3cb889' } }
+      { name: '电价指数', type: 'line', showSymbol: false, sampling: 'lttb', data: index, itemStyle: { color: '#d4a84b' }, areaStyle: { color: 'rgba(212,168,75,.12)' } },
+      { name: '估测电价', type: 'line', yAxisIndex: 1, showSymbol: false, sampling: 'lttb', data: price, itemStyle: { color: '#3cb889' } }
     ]
   }, true)
 
   tempChart.setOption({
     backgroundColor: 'transparent',
+    animation: false,
     tooltip: { trigger: 'axis' },
     legend: { data: ['日均温', 'HDD', 'CDD'], textStyle: { color: '#8fb7e6' } },
     grid: { left: 48, right: 20, top: 40, bottom: 28 },
@@ -214,14 +218,15 @@ function renderHistory() {
     xAxis: { type: 'category', data: labels, ...axis() },
     yAxis: { type: 'value', ...axis() },
     series: [
-      { name: '日均温', type: 'line', showSymbol: false, data: days.map(d => d.tempMean), itemStyle: { color: '#5ec8f0' } },
-      { name: 'HDD', type: 'bar', stack: 'deg', data: days.map(d => d.hdd), itemStyle: { color: 'rgba(58,160,216,.55)' } },
-      { name: 'CDD', type: 'bar', stack: 'deg', data: days.map(d => d.cdd), itemStyle: { color: 'rgba(224,112,64,.55)' } }
+      { name: '日均温', type: 'line', showSymbol: false, sampling: 'lttb', data: days.map(d => d.tempMean), itemStyle: { color: '#5ec8f0' } },
+      { name: 'HDD', type: 'line', showSymbol: false, sampling: 'lttb', data: days.map(d => d.hdd), itemStyle: { color: 'rgba(58,160,216,.85)' } },
+      { name: 'CDD', type: 'line', showSymbol: false, sampling: 'lttb', data: days.map(d => d.cdd), itemStyle: { color: 'rgba(224,112,64,.85)' } }
     ]
   }, true)
 
   renewChart.setOption({
     backgroundColor: 'transparent',
+    animation: false,
     tooltip: { trigger: 'axis' },
     legend: { data: ['日照 MJ/m²', '风速 km/h'], textStyle: { color: '#8fb7e6' } },
     grid: { left: 48, right: 48, top: 40, bottom: 28 },
@@ -232,10 +237,21 @@ function renderHistory() {
       { type: 'value', name: '风速', nameTextStyle: { color: '#8fb7e6' }, ...axis() }
     ],
     series: [
-      { name: '日照 MJ/m²', type: 'line', showSymbol: false, data: days.map(d => d.radiation), itemStyle: { color: '#d4a84b' }, areaStyle: { color: 'rgba(212,168,75,.1)' } },
-      { name: '风速 km/h', type: 'line', yAxisIndex: 1, showSymbol: false, data: days.map(d => d.windMax), itemStyle: { color: '#3aa0d8' } }
+      { name: '日照 MJ/m²', type: 'line', showSymbol: false, sampling: 'lttb', data: days.map(d => d.radiation), itemStyle: { color: '#d4a84b' }, areaStyle: { color: 'rgba(212,168,75,.1)' } },
+      { name: '风速 km/h', type: 'line', yAxisIndex: 1, showSymbol: false, sampling: 'lttb', data: days.map(d => d.windMax), itemStyle: { color: '#3aa0d8' } }
     ]
   }, true)
+}
+
+function downsampleDays(list, maxPoints) {
+  const arr = list || []
+  if (arr.length <= maxPoints) return arr
+  const step = Math.ceil(arr.length / maxPoints)
+  const out = []
+  for (let i = 0; i < arr.length; i += step) out.push(arr[i])
+  const last = arr[arr.length - 1]
+  if (out[out.length - 1] !== last) out.push(last)
+  return out
 }
 
 async function loadForecast() {

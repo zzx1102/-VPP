@@ -41,14 +41,14 @@ public class VppGovController extends BaseController
         return getDataTable(list);
     }
 
-    @PreAuthorize("@ss.hasPermi('vpp:scheme:list')")
+    @PreAuthorize("@ss.hasPermi('vpp:scheme:query')")
     @GetMapping("/scheme/{schemeId}")
     public AjaxResult getScheme(@PathVariable Long schemeId)
     {
         return success(schemeService.selectSchemeById(schemeId));
     }
 
-    @PreAuthorize("@ss.hasPermi('vpp:scheme:list')")
+    @PreAuthorize("@ss.hasPermi('vpp:scheme:add')")
     @Log(title = "调控方案", businessType = BusinessType.INSERT)
     @PostMapping("/scheme")
     public AjaxResult addScheme(@RequestBody VppControlScheme scheme)
@@ -57,13 +57,21 @@ public class VppGovController extends BaseController
         return toAjax(schemeService.insertScheme(scheme));
     }
 
-    @PreAuthorize("@ss.hasPermi('vpp:scheme:list')")
+    @PreAuthorize("@ss.hasPermi('vpp:scheme:edit')")
     @Log(title = "调控方案", businessType = BusinessType.UPDATE)
     @PutMapping("/scheme")
     public AjaxResult updateScheme(@RequestBody VppControlScheme scheme)
     {
         scheme.setUpdateBy(getUsername());
         return toAjax(schemeService.updateScheme(scheme));
+    }
+
+    @PreAuthorize("@ss.hasPermi('vpp:scheme:remove')")
+    @Log(title = "调控方案", businessType = BusinessType.DELETE)
+    @DeleteMapping("/scheme/{schemeId}")
+    public AjaxResult removeScheme(@PathVariable Long schemeId)
+    {
+        return toAjax(schemeService.deleteSchemeById(schemeId));
     }
 
     @PreAuthorize("@ss.hasPermi('vpp:demand:list')")
@@ -74,14 +82,14 @@ public class VppGovController extends BaseController
         return getDataTable(schemeService.selectDemandList(query));
     }
 
-    @PreAuthorize("@ss.hasPermi('vpp:demand:list')")
+    @PreAuthorize("@ss.hasPermi('vpp:demand:query')")
     @GetMapping("/demand/{demandId}")
     public AjaxResult getDemand(@PathVariable Long demandId)
     {
         return success(schemeService.selectDemandById(demandId));
     }
 
-    @PreAuthorize("@ss.hasPermi('vpp:demand:list')")
+    @PreAuthorize("@ss.hasPermi('vpp:demand:add')")
     @Log(title = "电网调控需求", businessType = BusinessType.INSERT)
     @PostMapping("/demand")
     public AjaxResult addDemand(@RequestBody VppGovDemand demand)
@@ -90,7 +98,7 @@ public class VppGovController extends BaseController
         return toAjax(schemeService.insertDemand(demand));
     }
 
-    @PreAuthorize("@ss.hasPermi('vpp:demand:list')")
+    @PreAuthorize("@ss.hasPermi('vpp:demand:edit')")
     @Log(title = "电网调控需求", businessType = BusinessType.UPDATE)
     @PutMapping("/demand")
     public AjaxResult editDemand(@RequestBody VppGovDemand demand)
@@ -99,7 +107,7 @@ public class VppGovController extends BaseController
         return toAjax(schemeService.updateDemand(demand));
     }
 
-    @PreAuthorize("@ss.hasPermi('vpp:demand:list')")
+    @PreAuthorize("@ss.hasPermi('vpp:demand:remove')")
     @Log(title = "电网调控需求", businessType = BusinessType.DELETE)
     @DeleteMapping("/demand/{demandId}")
     public AjaxResult removeDemand(@PathVariable Long demandId)
@@ -107,7 +115,7 @@ public class VppGovController extends BaseController
         return toAjax(schemeService.deleteDemandById(demandId));
     }
 
-    @PreAuthorize("@ss.hasPermi('vpp:demand:list')")
+    @PreAuthorize("@ss.hasPermi('vpp:demand:plan')")
     @Log(title = "按方案编制计划", businessType = BusinessType.UPDATE)
     @PutMapping("/demand/plan/{demandId}")
     public AjaxResult planDemand(@PathVariable Long demandId)
@@ -116,7 +124,7 @@ public class VppGovController extends BaseController
         return success("已生成 " + n + " 条调控计划");
     }
 
-    @PreAuthorize("@ss.hasPermi('vpp:demand:list')")
+    @PreAuthorize("@ss.hasPermi('vpp:demand:dispatch')")
     @Log(title = "电网需求下发", businessType = BusinessType.UPDATE)
     @PutMapping("/demand/dispatch/{demandId}")
     public AjaxResult dispatchDemand(@PathVariable Long demandId)

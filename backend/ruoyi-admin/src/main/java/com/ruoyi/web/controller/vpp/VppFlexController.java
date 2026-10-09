@@ -33,7 +33,7 @@ import com.ruoyi.system.domain.VppFlexItem;
 import com.ruoyi.system.service.IVppFlexService;
 
 /**
- * VPP-可调能力申报：草稿/提交 96 点上下调能力。
+ * VPP-可调能力申报：按 15 分钟点申报最大功率 / 最小功率。
  * 前端：可调能力；路径：/vpp/flex
  */
 @RestController
@@ -56,7 +56,7 @@ public class VppFlexController extends BaseController
     }
 
     /**
-     * 单日曲线叠加用：仅返回该户号该交易日「已提交」的 96 点上下调；草稿/已撤回返回空。
+     * 单日曲线叠加用：仅返回该户号该交易日「已提交」的 96 点最大/最小功率；草稿/已撤回返回空。
      */
     @PreAuthorize("@ss.hasPermi('vpp:flex:list')")
     @GetMapping("/submittedCurve")
@@ -66,14 +66,14 @@ public class VppFlexController extends BaseController
         return success(flexService.selectSubmittedItems(meterId, tradeDate));
     }
 
-    @PreAuthorize("@ss.hasPermi('vpp:flex:list')")
+    @PreAuthorize("@ss.hasPermi('vpp:flex:query')")
     @GetMapping("/{declarationId:\\d+}")
     public AjaxResult getInfo(@PathVariable Long declarationId)
     {
         return success(flexService.selectById(declarationId));
     }
 
-    @PreAuthorize("@ss.hasPermi('vpp:flex:list')")
+    @PreAuthorize("@ss.hasPermi('vpp:flex:add')")
     @Log(title = "VPP Flex", businessType = BusinessType.INSERT)
     @PostMapping
     public AjaxResult add(@RequestBody VppFlexDeclaration decl)
@@ -82,7 +82,7 @@ public class VppFlexController extends BaseController
         return toAjax(flexService.saveDraft(decl));
     }
 
-    @PreAuthorize("@ss.hasPermi('vpp:flex:list')")
+    @PreAuthorize("@ss.hasPermi('vpp:flex:submit')")
     @Log(title = "VPP Flex Submit", businessType = BusinessType.UPDATE)
     @PutMapping("/submit/{declarationId}")
     public AjaxResult submit(@PathVariable Long declarationId)
@@ -90,7 +90,7 @@ public class VppFlexController extends BaseController
         return toAjax(flexService.submit(declarationId, getUsername()));
     }
 
-    @PreAuthorize("@ss.hasPermi('vpp:flex:list')")
+    @PreAuthorize("@ss.hasPermi('vpp:flex:submit')")
     @Log(title = "VPP Flex Withdraw", businessType = BusinessType.UPDATE)
     @PutMapping("/withdraw/{declarationId}")
     public AjaxResult withdraw(@PathVariable Long declarationId)
@@ -98,7 +98,7 @@ public class VppFlexController extends BaseController
         return toAjax(flexService.withdraw(declarationId, getUsername()));
     }
 
-    @PreAuthorize("@ss.hasPermi('vpp:flex:list')")
+    @PreAuthorize("@ss.hasPermi('vpp:flex:remove')")
     @Log(title = "VPP Flex", businessType = BusinessType.DELETE)
     @DeleteMapping("/{declarationId:\\d+}")
     public AjaxResult remove(@PathVariable Long declarationId)
@@ -108,9 +108,8 @@ public class VppFlexController extends BaseController
 
     /**
      * 解析导入的 96 点曲线：只校验与归一化，不落库。
-     * 页面要用户看过图再点「保存草稿」，直接落库等于顺手创建/覆盖了申报单。
      */
-    @PreAuthorize("@ss.hasPermi('vpp:flex:list')")
+    @PreAuthorize("@ss.hasPermi('vpp:flex:import')")
     @PostMapping("/parsePoints")
     public AjaxResult parsePoints(MultipartFile file) throws Exception
     {
@@ -127,11 +126,9 @@ public class VppFlexController extends BaseController
         }
         catch (Exception e)
         {
-            // ExcelUtil 抛的是 UtilException，GlobalExceptionHandler 不处理它，包成 ServiceException 才有可读提示
             throw new ServiceException("Excel 解析失败，请使用页面提供的模板：" + e.getMessage());
         }
 
-        // 表头与模板对不上时 ExcelUtil 会往列表里塞 null 元素，不剔除后面取值会 NPE
         List<VppFlexItem> items = new ArrayList<>(POINT_COUNT);
         if (parsed != null)
         {
@@ -143,11 +140,10 @@ public class VppFlexController extends BaseController
                 }
             }
         }
-        // ExcelUtil 不检查行数，多一行少一行都静默通过
         if (items.size() != POINT_COUNT)
         {
             return error("模板需包含 " + POINT_COUNT + " 行数据，当前解析到 " + items.size()
-                    + " 行。请核对表头是否为「点号 / 上调MW / 下调MW」");
+                    + " 行。请核对表头是否为「点号 / 最大功率MW / 最小功率MW」");
         }
 
         boolean anyIndexed = items.stream().anyMatch(i -> i.getPointIndex() != null);
@@ -161,7 +157,7 @@ public class VppFlexController extends BaseController
         for (int i = 0; i < items.size(); i++)
         {
             VppFlexItem item = items.get(i);
-            int excelRow = i + 2; // 第 1 行是表头，报行号方便用户回表里定位
+            int excelRow = i + 2;
             if (allIndexed)
             {
                 int idx = item.getPointIndex();
@@ -178,25 +174,28 @@ public class VppFlexController extends BaseController
             {
                 item.setPointIndex(i);
             }
-            if (isNegative(item.getUpMw()) || isNegative(item.getDownMw()))
+            if (isNegative(item.getMaxMw()) || isNegative(item.getMinMw()))
             {
-                return error("第 " + excelRow + " 行上下调 MW 为负数");
+                return error("第 " + excelRow + " 行最大/最小功率 MW 为负数");
             }
         }
 
-        // 数值列解析失败会被 ExcelUtil 静默置为 null，事后无法与空单元格区分，统一按 0 处理并回报条数
         int blankCount = 0;
         for (VppFlexItem item : items)
         {
-            if (item.getUpMw() == null)
+            if (item.getMaxMw() == null)
             {
-                item.setUpMw(BigDecimal.ZERO);
+                item.setMaxMw(BigDecimal.ZERO);
                 blankCount++;
             }
-            if (item.getDownMw() == null)
+            if (item.getMinMw() == null)
             {
-                item.setDownMw(BigDecimal.ZERO);
+                item.setMinMw(BigDecimal.ZERO);
                 blankCount++;
+            }
+            if (item.getMinMw().compareTo(item.getMaxMw()) > 0)
+            {
+                return error("第 " + (item.getPointIndex() + 2) + " 行最小功率不能大于最大功率");
             }
         }
         items.sort(Comparator.comparing(VppFlexItem::getPointIndex));
@@ -212,9 +211,9 @@ public class VppFlexController extends BaseController
     }
 
     /**
-     * 导入模板：预填 96 行点号，MW 两列留空待填。
-     * ExcelUtil.importTemplateExcel 只能写表头，所以这里走 exportExcel 输出预填行。
+     * 导入模板：预填 96 行点号，最大/最小功率留空待填。
      */
+    @PreAuthorize("@ss.hasPermi('vpp:flex:import')")
     @PostMapping("/importTemplate")
     public void importTemplate(HttpServletResponse response)
     {

@@ -29,7 +29,7 @@ public class VppDemoController extends BaseController
     /**
      * Initialize Shanxi demo customers/meters and generate SIM daily load curves.
      */
-    @PreAuthorize("@ss.hasPermi('vpp:load:list')")
+    @PreAuthorize("@ss.hasPermi('vpp:load:demo')")
     @Log(title = "VPP Demo Init", businessType = BusinessType.INSERT)
     @PostMapping("/init")
     public AjaxResult init(

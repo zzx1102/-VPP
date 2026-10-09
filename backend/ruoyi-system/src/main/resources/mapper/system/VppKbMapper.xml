@@ -45,6 +45,14 @@
         order by priority asc, article_id asc
     </select>
 
+    <select id="selectByParamHint" resultMap="KbResult">
+        select * from vpp_kb_article
+        where resource_type = #{resourceType}
+          and action_code = #{actionCode}
+          and param_hint = #{paramHint}
+        limit 1
+    </select>
+
     <insert id="insert" parameterType="VppKbArticle" useGeneratedKeys="true" keyProperty="articleId">
         insert into vpp_kb_article(title, resource_type, scenario, keywords, summary, content,
             action_code, param_hint, priority, status, create_by, create_time, remark)

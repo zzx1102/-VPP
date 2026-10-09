@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>虚拟电厂硬件数字孪生 · VPP Digital Twin</title>
+<link rel="stylesheet" href="./css/style.css">
+<link rel="stylesheet" href="./css/system-theme.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "./lib/three.module.js",
+    "three/addons/controls/OrbitControls.js": "./lib/OrbitControls.js"
+  }
+}
+</script>
+</head>
+<body>
+
+<!-- 顶部：VPP 实时功率统计栏 -->
+<header id="topbar">
+  <div class="logo">⚡ 虚拟电厂 · 硬件数字孪生沙盘</div>
+  <div class="stats">
+    <div class="stat"><span class="stat-label">🌞 总发电</span><span class="stat-value up" id="stat-gen">0.0 W</span></div>
+    <div class="stat"><span class="stat-label">🔌 总负荷</span><span class="stat-value down" id="stat-load">0.0 W</span></div>
+    <div class="stat"><span class="stat-label">🔋 储能</span><span class="stat-value" id="stat-batt">待机</span></div>
+    <div class="stat"><span class="stat-label">📊 SOC</span><span class="stat-value" id="stat-soc">--%</span></div>
+    <div class="stat"><span class="stat-label">🚌 母线平衡</span><span class="stat-value" id="stat-bus">0.0 W</span></div>
+  </div>
+  <div class="top-actions">
+    <button id="btn-ai" class="btn btn-primary">📷 AI 生成组件</button>
+    <button id="btn-save" class="btn">💾 保存场景</button>
+    <button id="btn-clear" class="btn btn-danger">🗑 清空</button>
+  </div>
+</header>
+
+<div id="main">
+  <!-- 左侧：组件库 -->
+  <aside id="library">
+    <div class="lib-title">🧩 组件库</div>
+    <div id="lib-list"></div>
+    <div class="lib-foot">按《VPP沙盘硬件采购指南》建模</div>
+  </aside>
+
+  <!-- 中间：3D 画布 -->
+  <div id="viewport">
+    <div class="stage-controls">
+      <button id="btn-view-home" class="stage-button" type="button">全景</button>
+      <button id="btn-view-top" class="stage-button" type="button">俯视布线</button>
+      <button id="btn-layout" class="stage-button" type="button">整理摆盘</button>
+    </div>
+    <div class="stage-legend"><span>● 发电侧</span><span>● 网关与储能</span><span>● 终端负荷</span></div>
+    <div id="connection-hint" class="connection-hint" role="status" aria-live="polite">
+      <span class="connection-hint-title">🔗 连线模式</span>
+      <span id="connection-hint-text">拖动到兼容接口后松开 · Esc 取消</span>
+    </div>
+  </div>
+
+  <!-- 右侧：详情 / 控制 -->
+  <aside id="detail">
+    <div class="detail-title">🎛 组件详情</div>
+    <div id="detail-body">
+      <div class="detail-empty">点击场景中的组件<br>查看实时数据与控制项</div>
+    </div>
+  </aside>
+</div>
+
+<!-- 底部提示 -->
+<footer id="hintbar">
+  🖱 左键旋转 · 滚轮微调缩放 · 拖动设备摆放 · 接口间拖动连线 · Esc 取消 · 双击设备删除
+</footer>
+
+<!-- AI 生成组件弹窗 -->
+<div id="ai-modal" class="modal hidden">
+  <div class="modal-box">
+    <div class="modal-title">📷 AI 生成组件（图/文生 3D）</div>
+    <p class="modal-desc">
+      正式版将接入 <b>Tripo3D / 混元3D API</b>：拍照或输入文字 → 自动生成 GLB 模型并入组件库。<br>
+      当前为占位演示：输入组件名称，生成一个占位组件进入场景。
+    </p>
+    <input id="ai-name" type="text" placeholder="组件名称，如：温湿度传感器 DHT11">
+    <input id="ai-desc" type="text" placeholder="文字描述（预留，未来作为 AI 提示词）">
+    <div class="modal-actions">
+      <button id="ai-cancel" class="btn">取消</button>
+      <button id="ai-ok" class="btn btn-primary">生成占位组件</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script type="module" src="./js/main.js"></script>
+</body>
+</html>

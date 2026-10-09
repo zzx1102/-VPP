@@ -37,7 +37,7 @@ public class VppLoadController extends BaseController
         return success(list);
     }
 
-    @PreAuthorize("@ss.hasPermi('vpp:load:list')")
+    @PreAuthorize("@ss.hasPermi('vpp:load:generate')")
     @Log(title = "VPP Load SIM", businessType = BusinessType.INSERT)
     @PostMapping("/generate")
     public AjaxResult generate(@RequestParam Long meterId,

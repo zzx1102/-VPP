@@ -4,15 +4,18 @@ import java.util.List;
 import java.util.Map;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import com.ruoyi.common.exception.ServiceException;
 import com.ruoyi.common.utils.StringUtils;
 import com.ruoyi.system.domain.VppCustomer;
+import com.ruoyi.system.domain.VppMeter;
 import com.ruoyi.system.mapper.VppCustomerMapper;
 import com.ruoyi.system.mapper.VppMeterMapper;
 import com.ruoyi.system.service.IVppCustomerService;
+import com.ruoyi.system.service.IVppMeterService;
 
 /**
- * VPP-聚合用户业务：校验编码/手机唯一；有户号时禁止删除。
+ * VPP-聚合用户业务：校验编码/手机唯一；删除时级联清理所属户号及历史数据。
  */
 @Service
 public class VppCustomerServiceImpl implements IVppCustomerService
@@ -22,6 +25,9 @@ public class VppCustomerServiceImpl implements IVppCustomerService
 
     @Autowired
     private VppMeterMapper meterMapper;
+
+    @Autowired
+    private IVppMeterService meterService;
 
     @Override
     public VppCustomer selectVppCustomerById(Long customerId)
@@ -77,13 +83,33 @@ public class VppCustomerServiceImpl implements IVppCustomerService
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public int deleteVppCustomerByIds(Long[] customerIds)
     {
-        for (Long id : customerIds)
+        if (customerIds == null || customerIds.length == 0)
         {
-            if (meterMapper.countByCustomerId(id) > 0)
+            return 0;
+        }
+        for (Long customerId : customerIds)
+        {
+            if (customerId == null)
             {
-                throw new ServiceException("该用户下仍有户号，无法删除");
+                continue;
+            }
+            VppMeter query = new VppMeter();
+            query.setCustomerId(customerId);
+            List<VppMeter> meters = meterMapper.selectVppMeterList(query);
+            if (meters == null || meters.isEmpty())
+            {
+                continue;
+            }
+            Long[] meterIds = meters.stream()
+                .map(VppMeter::getMeterId)
+                .filter(id -> id != null)
+                .toArray(Long[]::new);
+            if (meterIds.length > 0)
+            {
+                meterService.deleteVppMeterByIds(meterIds);
             }
         }
         return customerMapper.deleteVppCustomerByIds(customerIds);

@@ -16,3 +16,7 @@ export function reviewPriceDay(query) {
 export function chatPriceReview(data) {
   return request({ url: '/vpp/price/chat', method: 'post', data, timeout: 120000 })
 }
+
+export function archivePriceReview(query) {
+  return request({ url: '/vpp/price/archive-kb', method: 'post', params: query, timeout: 60000 })
+}

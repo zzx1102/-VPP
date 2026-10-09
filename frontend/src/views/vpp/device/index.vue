@@ -8,6 +8,34 @@
       </div>
     </div>
 
+    <section class="gateway-overview" v-loading="gatewayLoading">
+      <div class="gateway-overview-header">
+        <div>
+          <h4>ESP32 网关接入</h4>
+          <p>已登记 {{ gatewayList.length }} 台 · 在线 {{ onlineGatewayCount }} 台；每 10 秒刷新一次</p>
+        </div>
+        <el-button icon="Refresh" @click="loadGateways">刷新状态</el-button>
+      </div>
+      <el-alert v-if="gatewayError" :title="gatewayError" type="warning" show-icon :closable="false" />
+      <el-empty v-else-if="!gatewayList.length && !gatewayLoading" description="还没有登记网关，请先执行三台 ESP32 登记脚本" :image-size="70" />
+      <el-row v-else :gutter="12">
+        <el-col v-for="gateway in gatewayList" :key="gateway.gatewayCode" :xs="24" :sm="12" :lg="8">
+          <el-card class="gateway-card" shadow="never">
+            <div class="gateway-card-title">
+              <strong>{{ gateway.gatewayName || gateway.gatewayCode }}</strong>
+              <el-tag :type="gateway.online ? 'success' : 'info'" size="small">
+                {{ gateway.online ? '在线' : gateway.lastHeartbeat ? '离线' : '待上线' }}
+              </el-tag>
+            </div>
+            <div class="gateway-card-line"><span>网关编号</span><b>{{ gateway.gatewayCode }}</b></div>
+            <div class="gateway-card-line"><span>绑定设备</span><b>{{ gateway.deviceCode || '未绑定设备' }}</b></div>
+            <div class="gateway-card-line"><span>最后心跳</span><b>{{ gateway.lastHeartbeat || '尚未上报' }}</b></div>
+            <div class="gateway-card-line"><span>最新数据</span><b>{{ latestMetricText(gateway) }}</b></div>
+          </el-card>
+        </el-col>
+      </el-row>
+    </section>
+
     <el-form :model="queryParams" ref="queryRef" :inline="true" v-show="showSearch" class="query-card">
       <el-form-item label="所属户号" prop="meterId">
         <el-select v-model="queryParams.meterId" clearable filterable style="width: 260px" placeholder="选择户号">
@@ -233,6 +261,7 @@
 
 <script setup name="VppDevice">
 import { listDevice, getDevice, addDevice, updateDevice, delDevice, seedDeviceFromMeter } from '@/api/vpp/device'
+import { listGateways } from '@/api/vpp/gateway'
 import { listMeter } from '@/api/vpp/meter'
 import ExcelImportDialog from '@/components/ExcelImportDialog'
 
@@ -267,6 +296,11 @@ const ids = ref([])
 const multiple = ref(true)
 const total = ref(0)
 const title = ref('')
+const gatewayList = ref([])
+const gatewayLoading = ref(false)
+const gatewayError = ref('')
+const onlineGatewayCount = computed(() => gatewayList.value.filter(g => g.online).length)
+let gatewayTimer
 
 const data = reactive({
   form: {},
@@ -298,6 +332,24 @@ function resourceLabel(v) { return resourceOptions.find(i => i.value === v)?.lab
 function subtypeLabel(v) { return allSubtypes.find(i => i.value === v)?.label || v || '-' }
 function controlLabel(v) {
   return ({ REMOTE: '远程', LOCAL: '手动', SEMI: '半自动' })[v] || v || '-'
+}
+function latestMetricText(gateway) {
+  if (!gateway.metricCode) return '暂无数据'
+  const value = gateway.metricValue ?? gateway.metricText
+  return value == null ? '暂无数据' : `${gateway.metricCode}: ${value}`
+}
+
+function loadGateways() {
+  if (gatewayLoading.value) return
+  gatewayLoading.value = true
+  listGateways().then(res => {
+    gatewayList.value = res.data || []
+    gatewayError.value = ''
+  }).catch(() => {
+    gatewayError.value = '网关数据读取失败，请确认已执行 backend/sql/vpp_gateway.sql 并启动后端'
+  }).finally(() => {
+    gatewayLoading.value = false
+  })
 }
 
 function blankForm() {
@@ -409,4 +461,63 @@ const mid = route.query.meterId
 if (mid) queryParams.value.meterId = Number(mid)
 loadMeters()
 getList()
+loadGateways()
+onMounted(() => {
+  gatewayTimer = window.setInterval(() => {
+    if (!gatewayError.value) loadGateways()
+  }, 10000)
+})
+onBeforeUnmount(() => {
+  if (gatewayTimer) window.clearInterval(gatewayTimer)
+})
 </script>
+
+<style scoped>
+.gateway-overview {
+  margin-bottom: 18px;
+  padding: 16px;
+  background: var(--el-bg-color);
+  border: 1px solid var(--el-border-color-light);
+  border-radius: 8px;
+}
+.gateway-overview-header,
+.gateway-card-title,
+.gateway-card-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.gateway-overview-header {
+  margin-bottom: 12px;
+}
+.gateway-overview-header h4 {
+  margin: 0 0 4px;
+  font-size: 16px;
+}
+.gateway-overview-header p {
+  margin: 0;
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
+}
+.gateway-card {
+  margin-bottom: 12px;
+}
+.gateway-card-title {
+  margin-bottom: 10px;
+}
+.gateway-card-line {
+  padding: 4px 0;
+  font-size: 13px;
+}
+.gateway-card-line span {
+  color: var(--el-text-color-secondary);
+  flex-shrink: 0;
+}
+.gateway-card-line b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+</style>

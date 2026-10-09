@@ -13,10 +13,12 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import com.ruoyi.common.annotation.Log;
+import com.ruoyi.common.annotation.RateLimiter;
 import com.ruoyi.common.core.controller.BaseController;
 import com.ruoyi.common.core.domain.AjaxResult;
 import com.ruoyi.common.core.page.TableDataInfo;
 import com.ruoyi.common.enums.BusinessType;
+import com.ruoyi.common.exception.ServiceException;
 import com.ruoyi.system.domain.VppKbArticle;
 import com.ruoyi.system.service.IVppKbService;
 
@@ -40,14 +42,14 @@ public class VppKbController extends BaseController
         return getDataTable(list);
     }
 
-    @PreAuthorize("@ss.hasPermi('vpp:kb:list')")
+    @PreAuthorize("@ss.hasPermi('vpp:kb:query')")
     @GetMapping("/{articleId}")
     public AjaxResult getInfo(@PathVariable Long articleId)
     {
         return success(kbService.selectById(articleId));
     }
 
-    @PreAuthorize("@ss.hasPermi('vpp:kb:list')")
+    @PreAuthorize("@ss.hasPermi('vpp:kb:add')")
     @Log(title = "调控与电价知识库", businessType = BusinessType.INSERT)
     @PostMapping
     public AjaxResult add(@RequestBody VppKbArticle article)
@@ -56,7 +58,7 @@ public class VppKbController extends BaseController
         return toAjax(kbService.insert(article));
     }
 
-    @PreAuthorize("@ss.hasPermi('vpp:kb:list')")
+    @PreAuthorize("@ss.hasPermi('vpp:kb:edit')")
     @Log(title = "调控与电价知识库", businessType = BusinessType.UPDATE)
     @PutMapping
     public AjaxResult edit(@RequestBody VppKbArticle article)
@@ -65,7 +67,7 @@ public class VppKbController extends BaseController
         return toAjax(kbService.update(article));
     }
 
-    @PreAuthorize("@ss.hasPermi('vpp:kb:list')")
+    @PreAuthorize("@ss.hasPermi('vpp:kb:remove')")
     @Log(title = "调控与电价知识库", businessType = BusinessType.DELETE)
     @DeleteMapping("/{articleId}")
     public AjaxResult remove(@PathVariable Long articleId)
@@ -85,20 +87,24 @@ public class VppKbController extends BaseController
     /** 服务助手：DeepSeek 按问题回答，可沉淀到调控知识库 */
     @PreAuthorize("@ss.hasPermi('vpp:kb:advice')")
     @Log(title = "服务助手问答", businessType = BusinessType.OTHER)
+    @RateLimiter(time = 60, count = 20)
     @PostMapping("/chat")
     public AjaxResult chat(@RequestBody Map<String, String> body)
     {
         String message = body == null ? null : body.get("message");
+        validateMessage(message);
         return success(kbService.chat(message, getUsername()));
     }
 
     /** DeepSeek：根据场景描述起草调控方案草稿（不落库） */
     @PreAuthorize("@ss.hasPermi('vpp:kb:advice')")
     @Log(title = "AI起草调控方案", businessType = BusinessType.OTHER)
+    @RateLimiter(time = 60, count = 10)
     @PostMapping("/scheme/draft")
     public AjaxResult draftScheme(@RequestBody Map<String, String> body)
     {
         String message = body == null ? null : body.get("message");
+        validateMessage(message);
         return success(kbService.draftScheme(message));
     }
 
@@ -109,5 +115,17 @@ public class VppKbController extends BaseController
     public AjaxResult confirmScheme(@RequestBody Map<String, Object> draft)
     {
         return success(kbService.confirmScheme(draft, getUsername()));
+    }
+
+    private void validateMessage(String message)
+    {
+        if (message == null || message.trim().isEmpty())
+        {
+            throw new ServiceException("请输入内容");
+        }
+        if (message.length() > 4000)
+        {
+            throw new ServiceException("输入内容不能超过 4000 字");
+        }
     }
 }

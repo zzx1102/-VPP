@@ -1,10 +1,10 @@
 <template>
-<!-- VPP-MODULE: flex declare — light chart + allocate by time range -->
+<!-- VPP-MODULE: flex declare — 按 15 分钟点申报最大/最小功率 -->
   <div class="app-container vpp-page">
     <div class="page-hero">
       <div>
         <h3>可调能力申报</h3>
-        <p>先选时段再分配上下调负荷；上方图表只读预览。确认后保存草稿并提交。</p>
+        <p>{{ flexTerms.pageDesc }}</p>
       </div>
     </div>
 
@@ -44,17 +44,16 @@
         <el-tag v-if="status" :type="status === 'SUBMITTED' ? 'success' : 'info'" style="margin-left: 8px">{{ statusLabel(status) }}</el-tag>
       </el-col>
       <el-col :span="14" class="meta-right">
-        户号上限 上调 {{ maxUpMw ?? '-' }} / 下调 {{ maxDownMw ?? '-' }} MW
-        · 峰值 上调 {{ editPeak.up }} / 下调 {{ editPeak.down }} MW
+        户号额定 {{ ratedCap ?? '-' }} MW
+        · 本申报峰值 {{ flexTerms.max }} {{ editPeak.max }} / {{ flexTerms.min }} {{ editPeak.min }} MW
       </el-col>
     </el-row>
 
     <el-card shadow="never" v-loading="loading">
       <div ref="chartRef" class="flex-chart"></div>
 
-      <!-- allocate by time range first -->
       <div class="alloc-panel" v-if="canEdit">
-        <div class="alloc-title">按时段分配负荷</div>
+        <div class="alloc-title">{{ flexTerms.allocTitle }}</div>
         <el-form :inline="true" class="alloc-form">
           <el-form-item label="开始时刻">
             <el-select v-model="alloc.start" filterable style="width: 120px">
@@ -66,26 +65,26 @@
               <el-option v-for="p in pointOptions" :key="'e'+p.i" :label="p.label" :value="p.i" />
             </el-select>
           </el-form-item>
-          <el-form-item label="上调 MW">
+          <el-form-item :label="flexTerms.max + ' MW'">
             <el-input-number
-              v-model="alloc.upMw"
+              v-model="alloc.maxMw"
               :min="0"
-              :max="upCap"
+              :max="powerCap"
               :step="0.01"
               :precision="3"
               controls-position="right"
-              @change="onAllocUpChange"
+              @change="onAllocMaxChange"
             />
           </el-form-item>
-          <el-form-item label="下调 MW">
+          <el-form-item :label="flexTerms.min + ' MW'">
             <el-input-number
-              v-model="alloc.downMw"
+              v-model="alloc.minMw"
               :min="0"
-              :max="downCap"
+              :max="powerCap"
               :step="0.01"
               :precision="3"
               controls-position="right"
-              @change="onAllocDownChange"
+              @change="onAllocMinChange"
             />
           </el-form-item>
           <el-form-item>
@@ -93,7 +92,7 @@
             <el-button @click="clearRangeAlloc">时段清零</el-button>
           </el-form-item>
         </el-form>
-        <div class="alloc-hint">当前时段：{{ pointToLabel(alloc.start) }} ~ {{ pointToLabel(alloc.end) }}（共 {{ rangeCount }} 个点）</div>
+        <div class="alloc-hint">当前时段：{{ pointToLabel(alloc.start) }} ~ {{ pointToLabel(alloc.end) }}（共 {{ rangeCount }} 个 15 分钟点）；{{ flexTerms.hintCmp }}。</div>
       </div>
 
       <el-table :data="previewRows" class="data-table" size="small" max-height="280" border>
@@ -101,14 +100,14 @@
         <el-table-column label="时刻" width="90" align="center">
           <template #default="scope">{{ pointToLabel(scope.row.pointIndex) }}</template>
         </el-table-column>
-        <el-table-column label="上调 MW" prop="upMw" align="center">
-          <template #default="scope">{{ fmt(scope.row.upMw) }}</template>
+        <el-table-column :label="flexTerms.max + ' MW'" prop="maxMw" align="center">
+          <template #default="scope">{{ fmt(scope.row.maxMw) }}</template>
         </el-table-column>
-        <el-table-column label="下调 MW" prop="downMw" align="center">
-          <template #default="scope">{{ fmt(scope.row.downMw) }}</template>
+        <el-table-column :label="flexTerms.min + ' MW'" prop="minMw" align="center">
+          <template #default="scope">{{ fmt(scope.row.minMw) }}</template>
         </el-table-column>
       </el-table>
-      <div class="table-note">表内只读预览（首尾各 8 点）。完整曲线见上方图表；修改请用「按时段分配」。</div>
+      <div class="table-note">表内只读预览（首尾各 8 点）。完整曲线见上方图表；修改请用「按时段分配」。导入模板列名固定为「最大功率MW / 最小功率MW」。</div>
     </el-card>
   </div>
 </template>
@@ -117,6 +116,7 @@
 import { listFlex, getFlex, saveFlex, submitFlex } from '@/api/vpp/flex'
 import { listMeter } from '@/api/vpp/meter'
 import { getToken } from '@/utils/auth'
+import { flexBoundTerms } from '@/utils/vppFlexTerms'
 import * as echarts from 'echarts'
 
 const { proxy } = getCurrentInstance()
@@ -126,14 +126,12 @@ const saving = ref(false)
 const submitting = ref(false)
 const declarationId = ref(undefined)
 const status = ref('')
-const maxUpMw = ref(null)
-const maxDownMw = ref(null)
+const ratedCap = ref(null)
 const items = ref([])
 const chartRef = ref(null)
 const uploadRef = ref(null)
-const alloc = reactive({ start: 72, end: 83, upMw: 0.05, downMw: 0.1 })
+const alloc = reactive({ start: 72, end: 83, maxMw: 0.5, minMw: 0.2 })
 
-// 导入直连后端解析接口（与 meter/device 的 Excel 导入一致，不走 api/vpp/flex.js）
 const importUrl = import.meta.env.VITE_APP_BASE_API + '/vpp/flex/parsePoints'
 const uploadHeaders = { Authorization: 'Bearer ' + getToken() }
 
@@ -164,17 +162,18 @@ const isPastTradeDate = computed(() => {
 
 const canEdit = computed(() => status.value !== 'SUBMITTED' && !isPastTradeDate.value)
 
+const flexTerms = computed(() => flexBoundTerms(currentMeter()?.resourceType))
 
 const editPeak = computed(() => {
-  let up = 0
-  let down = 0
+  let max = 0
+  let min = 0
   ;(items.value || []).forEach(p => {
-    const u = Number(p.upMw) || 0
-    const d = Number(p.downMw) || 0
-    if (u > up) up = u
-    if (d > down) down = d
+    const a = Number(p.maxMw) || 0
+    const b = Number(p.minMw) || 0
+    if (a > max) max = a
+    if (b > min) min = b
   })
-  return { up: up.toFixed(3), down: down.toFixed(3) }
+  return { max: max.toFixed(3), min: min.toFixed(3) }
 })
 
 const rangeCount = computed(() => {
@@ -183,13 +182,8 @@ const rangeCount = computed(() => {
   return b - a + 1
 })
 
-/** 输入框上限：跟户号最大可上/下调对齐，未加载时不限 */
-const upCap = computed(() => {
-  const n = Number(maxUpMw.value)
-  return Number.isFinite(n) && n > 0 ? n : undefined
-})
-const downCap = computed(() => {
-  const n = Number(maxDownMw.value)
+const powerCap = computed(() => {
+  const n = Number(ratedCap.value)
   return Number.isFinite(n) && n > 0 ? n : undefined
 })
 
@@ -218,9 +212,18 @@ function currentMeter() {
   return (meterOptions.value || []).find(m => m.meterId === form.meterId)
 }
 
+function meterRated(m) {
+  if (!m) return null
+  const r = Number(m.ratedMw)
+  if (Number.isFinite(r) && r > 0) return r
+  const a = Number(m.aggregateMw)
+  if (Number.isFinite(a) && a > 0) return a
+  return null
+}
+
 function blankItems() {
   const list = []
-  for (let i = 0; i < 96; i++) list.push({ pointIndex: i, upMw: 0, downMw: 0 })
+  for (let i = 0; i < 96; i++) list.push({ pointIndex: i, maxMw: 0, minMw: 0 })
   return list
 }
 
@@ -228,26 +231,34 @@ function ensureItems() {
   if (!items.value || items.value.length !== 96) items.value = blankItems()
 }
 
-function clampVal(v, kind) {
+function clampMax(v) {
   let n = Number(v)
   if (Number.isNaN(n) || n < 0) n = 0
-  const cap = kind === 'up' ? Number(maxUpMw.value) : Number(maxDownMw.value)
+  const cap = Number(ratedCap.value)
   if (cap > 0 && n > cap) n = cap
   return Math.round(n * 1000) / 1000
 }
 
-function onAllocUpChange(v) {
-  alloc.upMw = clampVal(v, 'up')
+function clampMin(v, maxRef) {
+  let n = Number(v)
+  if (Number.isNaN(n) || n < 0) n = 0
+  const max = maxRef != null ? Number(maxRef) : clampMax(alloc.maxMw)
+  if (n > max) n = max
+  return Math.round(n * 1000) / 1000
 }
 
-function onAllocDownChange(v) {
-  alloc.downMw = clampVal(v, 'down')
+function onAllocMaxChange(v) {
+  alloc.maxMw = clampMax(v)
+  if (Number(alloc.minMw) > alloc.maxMw) alloc.minMw = alloc.maxMw
 }
 
-/** 户号上限变化后，把分配框里的超限值立刻压回 */
-watch([maxUpMw, maxDownMw], () => {
-  alloc.upMw = clampVal(alloc.upMw, 'up')
-  alloc.downMw = clampVal(alloc.downMw, 'down')
+function onAllocMinChange(v) {
+  alloc.minMw = clampMin(v, alloc.maxMw)
+}
+
+watch(ratedCap, () => {
+  alloc.maxMw = clampMax(alloc.maxMw)
+  alloc.minMw = clampMin(alloc.minMw, alloc.maxMw)
 })
 
 function loadMeters() {
@@ -260,18 +271,15 @@ function loadMeters() {
 }
 
 function seriesData() {
-  const up = []
-  const down = []
+  const maxArr = []
+  const minArr = []
   for (let i = 0; i < 96; i++) {
     const p = items.value[i] || {}
-    up.push(p.upMw != null ? Number(p.upMw) : 0)
-    down.push(p.downMw != null ? Number(p.downMw) : 0)
+    maxArr.push(p.maxMw != null ? Number(p.maxMw) : 0)
+    minArr.push(p.minMw != null ? Number(p.minMw) : 0)
   }
-  return { up, down }
+  return { maxArr, minArr }
 }
-
-
-
 
 function ensureChart() {
   if (!chart && chartRef.value) {
@@ -287,12 +295,13 @@ function renderChart() {
   ensureItems()
   const labels = []
   for (let i = 0; i < 96; i++) labels.push(pointToLabel(i))
-  const { up, down } = seriesData()
+  const { maxArr, minArr } = seriesData()
+  const terms = flexTerms.value
   c.setOption({
     animation: false,
     backgroundColor: 'transparent',
     tooltip: { trigger: 'axis' },
-    legend: { data: ['上调能力', '下调能力'], textStyle: { color: '#8fb7e6' } },
+    legend: { data: [terms.max, terms.min], textStyle: { color: '#8fb7e6' } },
     grid: { left: 48, right: 24, top: 44, bottom: 36 },
     xAxis: {
       type: 'category',
@@ -310,22 +319,22 @@ function renderChart() {
     },
     series: [
       {
-        name: '上调能力',
+        name: terms.max,
         type: 'line',
         smooth: false,
         showSymbol: false,
         sampling: 'lttb',
-        data: up,
+        data: maxArr,
         lineStyle: { width: 2, color: '#3cb889' },
         itemStyle: { color: '#3cb889' }
       },
       {
-        name: '下调能力',
+        name: terms.min,
         type: 'line',
         smooth: false,
         showSymbol: false,
         sampling: 'lttb',
-        data: down,
+        data: minArr,
         lineStyle: { width: 2, color: '#d4a84b' },
         itemStyle: { color: '#d4a84b' }
       }
@@ -338,22 +347,22 @@ function applyRangeAlloc() {
   ensureItems()
   const a = Math.min(alloc.start, alloc.end)
   const b = Math.max(alloc.start, alloc.end)
-  const rawUp = Number(alloc.upMw)
-  const rawDown = Number(alloc.downMw)
-  const up = clampVal(rawUp, 'up')
-  const down = clampVal(rawDown, 'down')
-  // 输入框同步为实际写入值，避免仍显示 18.550 这类超限数
-  alloc.upMw = up
-  alloc.downMw = down
+  const rawMax = Number(alloc.maxMw)
+  const rawMin = Number(alloc.minMw)
+  const max = clampMax(rawMax)
+  const min = clampMin(rawMin, max)
+  alloc.maxMw = max
+  alloc.minMw = min
   for (let i = a; i <= b; i++) {
-    items.value[i].upMw = up
-    items.value[i].downMw = down
+    items.value[i].maxMw = max
+    items.value[i].minMw = min
   }
   renderChart()
-  const capped = (Number.isFinite(rawUp) && up < rawUp) || (Number.isFinite(rawDown) && down < rawDown)
+  const capped = (Number.isFinite(rawMax) && max < rawMax) || (Number.isFinite(rawMin) && min < rawMin)
+  const terms = flexTerms.value
   if (capped) {
     proxy.$modal.msgWarning(
-      `已分配 ${pointToLabel(a)} ~ ${pointToLabel(b)}，超限值已夹取为 上调 ${up} / 下调 ${down} MW`
+      `已分配 ${pointToLabel(a)} ~ ${pointToLabel(b)}，超限值已夹取为 ${terms.max} ${max} / ${terms.min} ${min} MW`
     )
   } else {
     proxy.$modal.msgSuccess(`已分配 ${pointToLabel(a)} ~ ${pointToLabel(b)}`)
@@ -366,15 +375,15 @@ function clearRangeAlloc() {
   const a = Math.min(alloc.start, alloc.end)
   const b = Math.max(alloc.start, alloc.end)
   for (let i = a; i <= b; i++) {
-    items.value[i].upMw = 0
-    items.value[i].downMw = 0
+    items.value[i].maxMw = 0
+    items.value[i].minMw = 0
   }
   renderChart()
 }
 
 function beforeImport(file) {
   if (!form.meterId) {
-    proxy.$modal.msgWarning('请先选择户号：导入值需要按户号上限夹取')
+    proxy.$modal.msgWarning('请先选择户号：导入值需要按户号额定功率夹取')
     return false
   }
   if (!canEdit.value) {
@@ -386,14 +395,12 @@ function beforeImport(file) {
   return ok
 }
 
-// 清空文件选择，否则连续选同一个文件不会再触发上传
 function resetUpload() {
   uploadRef.value?.clearFiles()
 }
 
 function onImportSuccess(res) {
   resetUpload()
-  // 后端业务错误走 AjaxResult 时 HTTP 仍是 200，必须判 code
   if (!res || res.code !== 200) {
     proxy.$modal.msgError((res && res.msg) || '导入失败')
     return
@@ -404,12 +411,12 @@ function onImportSuccess(res) {
   const list = []
   for (let i = 0; i < 96; i++) {
     const p = map[i] || {}
-    const rawUp = Number(p.upMw) || 0
-    const rawDown = Number(p.downMw) || 0
-    const up = clampVal(rawUp, 'up')
-    const down = clampVal(rawDown, 'down')
-    if (up < rawUp || down < rawDown) capped++
-    list.push({ pointIndex: i, upMw: up, downMw: down })
+    const rawMax = Number(p.maxMw) || 0
+    const rawMin = Number(p.minMw) || 0
+    const max = clampMax(rawMax)
+    const min = clampMin(rawMin, max)
+    if (max < rawMax || min < rawMin) capped++
+    list.push({ pointIndex: i, maxMw: max, minMw: min })
   }
   items.value = list
   renderChart()
@@ -417,7 +424,7 @@ function onImportSuccess(res) {
   const blank = Number(res.blankCount) || 0
   const notes = []
   if (blank) notes.push(blank + ' 个空值按 0 处理')
-  if (capped) notes.push(capped + ' 个点被夹取到户号上限')
+  if (capped) notes.push(capped + ' 个点被夹取到户号额定')
   const tail = '请确认曲线后点「保存草稿」'
   if (notes.length) {
     proxy.$modal.msgWarning('已导入 96 点（' + notes.join('，') + '）。' + tail)
@@ -445,8 +452,8 @@ function applyDetail(data) {
   }
   declarationId.value = data.declarationId
   status.value = data.status
-  maxUpMw.value = data.maxUpMw
-  maxDownMw.value = data.maxDownMw
+  const fromDecl = Number(data.ratedMw) || Number(data.aggregateMw)
+  ratedCap.value = Number.isFinite(fromDecl) && fromDecl > 0 ? fromDecl : meterRated(currentMeter())
   const raw = data.items || []
   if (!raw.length) {
     items.value = blankItems()
@@ -458,8 +465,8 @@ function applyDetail(data) {
       const p = map[i] || {}
       list.push({
         pointIndex: i,
-        upMw: p.upMw != null ? Number(p.upMw) : 0,
-        downMw: p.downMw != null ? Number(p.downMw) : 0
+        maxMw: p.maxMw != null ? Number(p.maxMw) : 0,
+        minMw: p.minMw != null ? Number(p.minMw) : 0
       })
     }
     items.value = list
@@ -475,11 +482,7 @@ function findAndLoad() {
       const row = (res.rows || [])[0]
       if (!row) {
         applyDetail(null)
-        const m = currentMeter()
-        if (m) {
-          maxUpMw.value = m.maxUpMw
-          maxDownMw.value = m.maxDownMw
-        }
+        ratedCap.value = meterRated(currentMeter())
         return
       }
       return getFlex(row.declarationId).then(r => applyDetail(r.data))
@@ -508,8 +511,8 @@ function handleSaveDraft() {
     status: 'DRAFT',
     items: items.value.map(p => ({
       pointIndex: p.pointIndex,
-      upMw: Number(p.upMw) || 0,
-      downMw: Number(p.downMw) || 0
+      maxMw: Number(p.maxMw) || 0,
+      minMw: Number(p.minMw) || 0
     }))
   })
     .then(() => {
@@ -574,7 +577,6 @@ onBeforeUnmount(() => {
   height: 300px;
   margin-bottom: 12px;
 }
-/* el-upload 会包一层 div，打断按钮间的相邻兄弟间距，这里补回来 */
 .import-upload {
   display: inline-block;
   margin-left: 8px;

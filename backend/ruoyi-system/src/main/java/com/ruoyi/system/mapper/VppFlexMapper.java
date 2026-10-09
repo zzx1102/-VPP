@@ -27,4 +27,8 @@ public interface VppFlexMapper
     int batchInsertItems(@Param("list") List<VppFlexItem> list);
 
     int deleteDeclaration(Long declarationId);
+
+    int deleteByMeterId(Long meterId);
+
+    int deleteDeclarationsByMeterId(Long meterId);
 }

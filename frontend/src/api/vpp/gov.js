@@ -17,6 +17,10 @@ export function addScheme(data) {
   return request({ url: '/vpp/gov/scheme', method: 'post', data })
 }
 
+export function delScheme(id) {
+  return request({ url: '/vpp/gov/scheme/' + id, method: 'delete' })
+}
+
 export function listDemand(query) {
   return request({ url: '/vpp/gov/demand/list', method: 'get', params: query })
 }

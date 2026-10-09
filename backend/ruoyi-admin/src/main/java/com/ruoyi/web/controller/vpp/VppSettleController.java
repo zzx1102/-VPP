@@ -35,7 +35,7 @@ public class VppSettleController extends BaseController
         return getDataTable(settlementService.selectList(query));
     }
 
-    @PreAuthorize("@ss.hasPermi('vpp:settle:list')")
+    @PreAuthorize("@ss.hasPermi('vpp:settle:generate')")
     @Log(title = "VPP Settle", businessType = BusinessType.INSERT)
     @PostMapping("/generate/{planId}")
     public AjaxResult generate(@PathVariable Long planId)

@@ -11,6 +11,8 @@ public interface VppSettlementMapper
 
     int deleteByPlanId(Long planId);
 
+    int deleteByMeterId(Long meterId);
+
     int insert(VppSettlementItem item);
 
     List<Map<String, Object>> selectRevenueTrend();

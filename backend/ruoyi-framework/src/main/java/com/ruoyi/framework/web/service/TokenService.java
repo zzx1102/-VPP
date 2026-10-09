@@ -22,6 +22,7 @@ import com.ruoyi.common.utils.uuid.IdUtils;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.SignatureAlgorithm;
+import jakarta.annotation.PostConstruct;
 import jakarta.servlet.http.HttpServletRequest;
 
 /**
@@ -54,6 +55,15 @@ public class TokenService
 
     @Autowired
     private RedisCache redisCache;
+
+    @PostConstruct
+    public void validateSecret()
+    {
+        if (StringUtils.isEmpty(secret) || secret.length() < 32)
+        {
+            throw new IllegalStateException("token.secret must be provided via RUOYI_TOKEN_SECRET and be at least 32 characters");
+        }
+    }
 
     /**
      * 获取用户身份信息

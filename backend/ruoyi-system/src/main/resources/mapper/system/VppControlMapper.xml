@@ -56,6 +56,7 @@
             <if test="planName != null and planName != ''">and p.plan_name like concat('%', #{planName}, '%')</if>
             <if test="status != null and status != ''">and p.status = #{status}</if>
             <if test="demandId != null">and p.demand_id = #{demandId}</if>
+            <if test="meterId != null">and exists (select 1 from vpp_control_plan_item pi where pi.plan_id = p.plan_id and pi.meter_id = #{meterId})</if>
             <if test="params.beginTradeDate != null and params.beginTradeDate != ''">and p.trade_date &gt;= #{params.beginTradeDate}</if>
             <if test="params.endTradeDate != null and params.endTradeDate != ''">and p.trade_date &lt;= #{params.endTradeDate}</if>
         </where>
@@ -99,6 +100,20 @@
     <delete id="deletePlanItems">delete from vpp_control_plan_item where plan_id = #{planId}</delete>
     <delete id="deleteExecutions">delete from vpp_control_execution where plan_id = #{planId}</delete>
 
+    <delete id="deleteExecutionsByMeterId">
+        delete from vpp_control_execution where meter_id = #{meterId}
+    </delete>
+
+    <delete id="deletePlanItemsByMeterId">
+        delete from vpp_control_plan_item where meter_id = #{meterId}
+    </delete>
+
+    <select id="countPlansByMeterId" parameterType="Long" resultType="int">
+        select count(distinct i.plan_id)
+        from vpp_control_plan_item i
+        where i.meter_id = #{meterId}
+    </select>
+
     <insert id="batchInsertPlanItems">
         insert into vpp_control_plan_item(plan_id, meter_id, point_index, target_down_mw) values
         <foreach collection="list" item="item" separator=",">
@@ -109,7 +124,7 @@
     <update id="updatePlanItemTarget">
         update vpp_control_plan_item
         set target_down_mw = #{targetDownMw}
-        where item_id = #{itemId}
+        where item_id = #{item.itemId} and plan_id = #{planId}
     </update>
 
     <insert id="batchInsertExecutions">

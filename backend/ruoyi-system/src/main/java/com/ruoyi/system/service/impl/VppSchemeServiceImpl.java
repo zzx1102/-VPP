@@ -79,6 +79,15 @@ public class VppSchemeServiceImpl implements IVppSchemeService
     @Override
     public int deleteSchemeById(Long schemeId)
     {
+        if (schemeMapper.selectSchemeById(schemeId) == null)
+        {
+            return 0;
+        }
+        int used = schemeMapper.countDemandBySchemeId(schemeId);
+        if (used > 0)
+        {
+            throw new ServiceException("该方案已被 " + used + " 条电网需求引用，无法删除");
+        }
         return schemeMapper.deleteSchemeById(schemeId);
     }
 
@@ -275,7 +284,7 @@ public class VppSchemeServiceImpl implements IVppSchemeService
     }
 
     /**
-     * 分摊容量：优先用交易日已提交可调申报在调控窗口内的下调均值；
+     * 分摊容量：优先用交易日已提交可调申报在调控窗口内的（最大−最小）均值；
      * 无申报时回退户号 max_down / 聚合容量比例。
      * flexSource 记录哪些户号实际用了申报能力。
      */

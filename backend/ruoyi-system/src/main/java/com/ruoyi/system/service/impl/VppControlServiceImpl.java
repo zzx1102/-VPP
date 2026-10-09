@@ -280,7 +280,7 @@ public class VppControlServiceImpl implements IVppControlService
         plan.setStatus("DRAFT");
         controlMapper.insertPlan(plan);
 
-        // 有已提交可调申报时，各点目标不超过该点申报下调能力
+        // 有已提交可调申报时，各点目标不超过该点（最大功率−最小功率）可调空间
         Map<Integer, BigDecimal> flexDown = flexService.selectSubmittedDownByPoint(
             plan.getMeterId(), plan.getTradeDate());
 
@@ -343,7 +343,7 @@ public class VppControlServiceImpl implements IVppControlService
             VppControlPlanItem upd = new VppControlPlanItem();
             upd.setItemId(row.getItemId());
             upd.setTargetDownMw(t);
-            n += controlMapper.updatePlanItemTarget(upd);
+            n += controlMapper.updatePlanItemTarget(planId, upd);
         }
         if (n == 0)
         {

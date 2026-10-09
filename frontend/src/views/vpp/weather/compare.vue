@@ -61,10 +61,10 @@
             <el-button
               link
               type="success"
-              :loading="chatting"
-              :disabled="!aiReview || chatting"
+              :loading="archiving"
+              :disabled="!aiReview || archiving || forecastOnly"
               @click="confirmSaveKb"
-            >误差调优</el-button>
+            >误差调优入库</el-button>
             <el-button link type="primary" @click="clearChat" :disabled="!chatMessages.length">清空对话</el-button>
           </div>
         </div>
@@ -101,7 +101,7 @@
           发送
         </el-button>
       </div>
-      <div class="chat-tip">Ctrl + Enter 发送 · 点「误差调优」或说「分析没问题」即可把当日调优误差判断写入调控与电价知识库</div>
+      <div class="chat-tip">Ctrl + Enter 发送 · 点「误差调优入库」直接写入知识库；对话中说「分析没问题」也可入库（无需 DeepSeek 配置）</div>
     </el-card>
 
     <el-card shadow="never" class="panel" style="margin-top: 12px" v-loading="loading">
@@ -121,7 +121,7 @@
 
 <script setup name="WeatherPriceCompare">
 import * as echarts from 'echarts'
-import { getPriceCurve, refreshPriceDay, reviewPriceDay, chatPriceReview } from '@/api/vpp/priceCompare'
+import { getPriceCurve, refreshPriceDay, reviewPriceDay, chatPriceReview, archivePriceReview } from '@/api/vpp/priceCompare'
 import { SHANXI_CITY_NAMES } from '@/api/vpp/weather'
 
 const cityNames = SHANXI_CITY_NAMES
@@ -164,6 +164,7 @@ const aiReview = ref('')
 const chatMessages = ref([])
 const chatInput = ref('')
 const chatting = ref(false)
+const archiving = ref(false)
 const chatListRef = ref(null)
 const chartRef = ref(null)
 let chart
@@ -318,11 +319,30 @@ function clearChat() {
   chatMessages.value = []
 }
 
-/** 一键确认：误差调优 → 写入电价知识 */
+/** 一键确认：误差调优 → 直接写入电价知识库（不依赖 DeepSeek 对话） */
 async function confirmSaveKb() {
-  if (!aiReview.value || chatting.value) return
-  chatInput.value = '误差调优，写入知识库'
-  await sendChat()
+  if (!aiReview.value || archiving.value || forecastOnly.value) return
+  archiving.value = true
+  try {
+    const res = await archivePriceReview({
+      tradeDate: tradeDate.value,
+      city: city.value
+    })
+    const data = res.data || {}
+    if (data.kbSaved) {
+      ElMessage.success(data.kbAlreadyExists
+        ? `该日复盘已在知识库：${data.kbTitle || ''}`
+        : `已写入调控与电价知识库：${data.kbTitle || ''}`)
+    } else if (data.kbError) {
+      ElMessage.warning(data.kbError)
+    } else {
+      ElMessage.warning(res.msg || '入库未完成，请确认已生成调优误差判断')
+    }
+  } catch (e) {
+    ElMessage.error(typeof e === 'string' ? e : (e?.message || '入库失败'))
+  } finally {
+    archiving.value = false
+  }
 }
 
 async function scrollChat() {

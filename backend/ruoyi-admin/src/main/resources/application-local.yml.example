@@ -1,6 +1,8 @@
 # Local DeepSeek key example (copy to application-local.yml)
+token:
+  secret: ${RUOYI_TOKEN_SECRET:}
 vpp:
   deepseek:
-    enabled: true
-    api-key: sk-your-deepseek-key
+    enabled: ${VPP_DEEPSEEK_ENABLED:false}
+    api-key: ${VPP_DEEPSEEK_API_KEY:}
     model: deepseek-chat

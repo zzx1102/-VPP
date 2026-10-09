@@ -55,12 +55,22 @@ public class VppWeatherServiceImpl implements IVppWeatherService
     private ISysConfigService configService;
 
     private final HttpClient http = HttpClient.newBuilder()
-        .connectTimeout(Duration.ofSeconds(25))
+        .connectTimeout(Duration.ofSeconds(2))
         .build();
 
-    /** 近一年归档缓存，避免每次打开页面都打外网超时 */
+    /** 外网不通时快速失败，避免页面卡在连接超时 */
+    private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(3);
+    private static final int FETCH_ATTEMPTS = 1;
+    /** 连续失败后冷却期内不再打外网，直接演示/缓存 */
+    private static final long REMOTE_COOLDOWN_MS = 10 * 60 * 1000L;
+    private volatile long remoteDisabledUntil = 0L;
+
     private static final long HISTORY_CACHE_TTL_MS = 2 * 60 * 60 * 1000L;
+    private static final long FORECAST_CACHE_TTL_MS = 30 * 60 * 1000L;
+    private static final long CURRENT_CACHE_TTL_MS = 10 * 60 * 1000L;
     private final ConcurrentHashMap<String, CacheEntry> historyCache = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, CacheEntry> forecastCache = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, CacheEntry> currentCache = new ConcurrentHashMap<>();
 
     private static final class CacheEntry
     {
@@ -79,9 +89,46 @@ public class VppWeatherServiceImpl implements IVppWeatherService
         }
     }
 
+    private boolean remoteOpen()
+    {
+        return System.currentTimeMillis() >= remoteDisabledUntil;
+    }
+
+    private void markRemoteDown()
+    {
+        remoteDisabledUntil = System.currentTimeMillis() + REMOTE_COOLDOWN_MS;
+        log.warn("weather remote cooled down {} min", REMOTE_COOLDOWN_MS / 60000);
+    }
+
+    private Map<String, Object> fromCache(ConcurrentHashMap<String, CacheEntry> cache, String key)
+    {
+        CacheEntry cached = cache.get(key);
+        if (cached != null && cached.alive())
+        {
+            return cached.data;
+        }
+        return null;
+    }
+
+    private void putCache(ConcurrentHashMap<String, CacheEntry> cache, String key, Map<String, Object> data, long ttlMs)
+    {
+        cache.put(key, new CacheEntry(data, ttlMs));
+    }
+
     @Override
     public Map<String, Object> current()
     {
+        Map<String, Object> cached = fromCache(currentCache, "ALL");
+        if (cached != null)
+        {
+            return cached;
+        }
+        if (!remoteOpen())
+        {
+            Map<String, Object> demo = demoCurrent();
+            putCache(currentCache, "ALL", demo, CURRENT_CACHE_TTL_MS);
+            return demo;
+        }
         StringBuilder lat = new StringBuilder();
         StringBuilder lon = new StringBuilder();
         for (int i = 0; i < CITIES.length; i++)
@@ -99,38 +146,48 @@ public class VppWeatherServiceImpl implements IVppWeatherService
             + "&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m,shortwave_radiation"
             + "&timezone=Asia%2FShanghai";
         JSONArray rows = fetchArrayOrObject(url);
-        List<Map<String, Object>> cities = new ArrayList<>();
-        for (int i = 0; i < CITIES.length; i++)
+        Map<String, Object> out;
+        if (rows == null || rows.isEmpty())
         {
-            JSONObject root = rows.getJSONObject(i);
-            JSONObject cur = root == null ? null : root.getJSONObject("current");
-            Map<String, Object> row = new LinkedHashMap<>();
-            row.put("name", CITIES[i][0]);
-            row.put("lat", Double.parseDouble(CITIES[i][1]));
-            row.put("lon", Double.parseDouble(CITIES[i][2]));
-            if (cur != null)
-            {
-                double temp = cur.getDoubleValue("temperature_2m");
-                double hum = cur.getDoubleValue("relative_humidity_2m");
-                double wind = cur.getDoubleValue("wind_speed_10m");
-                double rad = cur.getDoubleValue("shortwave_radiation");
-                int code = cur.getIntValue("weather_code");
-                Map<String, Object> impact = priceImpact(temp, temp, rad, wind, 0);
-                row.put("temp", round1(temp));
-                row.put("humidity", Math.round(hum));
-                row.put("wind", round1(wind));
-                row.put("radiation", round1(rad));
-                row.put("code", code);
-                row.put("sky", skyText(code));
-                row.putAll(impact);
-            }
-            cities.add(row);
+            out = demoCurrent();
         }
-        Map<String, Object> out = new LinkedHashMap<>();
-        out.put("source", "Open-Meteo");
-        out.put("basePrice", basePrice());
-        out.put("cities", cities);
-        out.put("hint", "\u9AD8\u6E29\u5236\u51B7/\u4F4E\u6E29\u91C7\u6696\u62AC\u5347\u8D1F\u8377\u7535\u4EF7\u538B\u529B\uFF1B\u5F3A\u65E5\u7167\u4E0E\u5927\u98CE\u5229\u4E8E\u98CE\u5149\u51FA\u529B\u3001\u7F13\u89E3\u7535\u4EF7\u538B\u529B\u3002");
+        else
+        {
+            List<Map<String, Object>> cities = new ArrayList<>();
+            for (int i = 0; i < CITIES.length; i++)
+            {
+                JSONObject root = i < rows.size() ? rows.getJSONObject(i) : null;
+                JSONObject cur = root == null ? null : root.getJSONObject("current");
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("name", CITIES[i][0]);
+                row.put("lat", Double.parseDouble(CITIES[i][1]));
+                row.put("lon", Double.parseDouble(CITIES[i][2]));
+                if (cur != null)
+                {
+                    double temp = cur.getDoubleValue("temperature_2m");
+                    double hum = cur.getDoubleValue("relative_humidity_2m");
+                    double wind = cur.getDoubleValue("wind_speed_10m");
+                    double rad = cur.getDoubleValue("shortwave_radiation");
+                    int code = cur.getIntValue("weather_code");
+                    Map<String, Object> impact = priceImpact(temp, temp, rad, wind, 0);
+                    row.put("temp", round1(temp));
+                    row.put("humidity", Math.round(hum));
+                    row.put("wind", round1(wind));
+                    row.put("radiation", round1(rad));
+                    row.put("code", code);
+                    row.put("sky", skyText(code));
+                    row.putAll(impact);
+                }
+                cities.add(row);
+            }
+            out = new LinkedHashMap<>();
+            out.put("source", "Open-Meteo");
+            out.put("offline", false);
+            out.put("basePrice", basePrice());
+            out.put("cities", cities);
+            out.put("hint", "\u9AD8\u6E29\u5236\u51B7/\u4F4E\u6E29\u91C7\u6696\u62AC\u5347\u8D1F\u8377\u7535\u4EF7\u538B\u529B\uFF1B\u5F3A\u65E5\u7167\u4E0E\u5927\u98CE\u5229\u4E8E\u98CE\u5149\u51FA\u529B\u3001\u7F13\u89E3\u7535\u4EF7\u538B\u529B\u3002");
+        }
+        putCache(currentCache, "ALL", out, CURRENT_CACHE_TTL_MS);
         return out;
     }
 
@@ -139,21 +196,43 @@ public class VppWeatherServiceImpl implements IVppWeatherService
     {
         String[] loc = findCity(city);
         int d = days == null ? 7 : Math.max(1, Math.min(16, days));
+        String cacheKey = loc[0] + "|fc|" + d;
+        Map<String, Object> cached = fromCache(forecastCache, cacheKey);
+        if (cached != null)
+        {
+            return cached;
+        }
+        if (!remoteOpen())
+        {
+            Map<String, Object> demo = demoForecast(loc, d);
+            putCache(forecastCache, cacheKey, demo, FORECAST_CACHE_TTL_MS);
+            return demo;
+        }
         String url = "https://api.open-meteo.com/v1/forecast?latitude=" + loc[1]
             + "&longitude=" + loc[2]
             + "&daily=temperature_2m_max,temperature_2m_min,temperature_2m_mean,shortwave_radiation_sum,windspeed_10m_max,precipitation_sum,weather_code"
             + "&forecast_days=" + d
             + "&timezone=Asia%2FShanghai";
         JSONObject root = fetchObject(url);
-        List<Map<String, Object>> daysOut = buildDailySeries(root);
-        Map<String, Object> out = new LinkedHashMap<>();
-        out.put("city", loc[0]);
-        out.put("lat", Double.parseDouble(loc[1]));
-        out.put("lon", Double.parseDouble(loc[2]));
-        out.put("source", "Open-Meteo Forecast");
-        out.put("basePrice", basePrice());
-        out.put("days", daysOut);
-        out.put("summary", summarize(daysOut));
+        Map<String, Object> out;
+        if (root == null)
+        {
+            out = demoForecast(loc, d);
+        }
+        else
+        {
+            List<Map<String, Object>> daysOut = buildDailySeries(root);
+            out = new LinkedHashMap<>();
+            out.put("city", loc[0]);
+            out.put("lat", Double.parseDouble(loc[1]));
+            out.put("lon", Double.parseDouble(loc[2]));
+            out.put("source", "Open-Meteo Forecast");
+            out.put("offline", false);
+            out.put("basePrice", basePrice());
+            out.put("days", daysOut);
+            out.put("summary", summarize(daysOut));
+        }
+        putCache(forecastCache, cacheKey, out, FORECAST_CACHE_TTL_MS);
         return out;
     }
 
@@ -169,18 +248,22 @@ public class VppWeatherServiceImpl implements IVppWeatherService
             begin = end;
             end = tmp;
         }
-        // 归档接口最多约一年量级请求；过长则截断
         if (begin.isBefore(end.minusDays(400)))
         {
             begin = end.minusDays(364);
         }
         String cacheKey = loc[0] + "|" + begin.format(DAY) + "|" + end.format(DAY);
-        CacheEntry cached = historyCache.get(cacheKey);
-        if (cached != null && cached.alive())
+        Map<String, Object> cached = fromCache(historyCache, cacheKey);
+        if (cached != null)
         {
-            return cached.data;
+            return cached;
         }
-        // wind_speed_10m_max 为现行字段；兼容旧名 windspeed_10m_max
+        if (!remoteOpen())
+        {
+            Map<String, Object> demo = demoHistory(loc, begin, end);
+            putCache(historyCache, cacheKey, demo, HISTORY_CACHE_TTL_MS);
+            return demo;
+        }
         String url = "https://archive-api.open-meteo.com/v1/archive?latitude=" + loc[1]
             + "&longitude=" + loc[2]
             + "&start_date=" + begin.format(DAY)
@@ -188,17 +271,26 @@ public class VppWeatherServiceImpl implements IVppWeatherService
             + "&daily=temperature_2m_max,temperature_2m_min,temperature_2m_mean,shortwave_radiation_sum,wind_speed_10m_max,precipitation_sum"
             + "&timezone=Asia%2FShanghai";
         JSONObject root = fetchObject(url);
-        List<Map<String, Object>> daysOut = buildDailySeries(root);
-        Map<String, Object> out = new LinkedHashMap<>();
-        out.put("city", loc[0]);
-        out.put("beginDate", begin.format(DAY));
-        out.put("endDate", end.format(DAY));
-        out.put("source", "Open-Meteo Archive");
-        out.put("basePrice", basePrice());
-        out.put("days", daysOut);
-        out.put("summary", summarize(daysOut));
-        out.put("drivers", driverExplain());
-        historyCache.put(cacheKey, new CacheEntry(out, HISTORY_CACHE_TTL_MS));
+        Map<String, Object> out;
+        if (root == null)
+        {
+            out = demoHistory(loc, begin, end);
+        }
+        else
+        {
+            List<Map<String, Object>> daysOut = buildDailySeries(root);
+            out = new LinkedHashMap<>();
+            out.put("city", loc[0]);
+            out.put("beginDate", begin.format(DAY));
+            out.put("endDate", end.format(DAY));
+            out.put("source", "Open-Meteo Archive");
+            out.put("offline", false);
+            out.put("basePrice", basePrice());
+            out.put("days", daysOut);
+            out.put("summary", summarize(daysOut));
+            out.put("drivers", driverExplain());
+        }
+        putCache(historyCache, cacheKey, out, HISTORY_CACHE_TTL_MS);
         return out;
     }
 
@@ -461,13 +553,13 @@ public class VppWeatherServiceImpl implements IVppWeatherService
     private JSONObject fetchObject(String url)
     {
         Exception last = null;
-        for (int attempt = 1; attempt <= 3; attempt++)
+        for (int attempt = 1; attempt <= FETCH_ATTEMPTS; attempt++)
         {
             try
             {
                 HttpRequest req = HttpRequest.newBuilder()
                     .uri(URI.create(url))
-                    .timeout(Duration.ofSeconds(60))
+                    .timeout(REQUEST_TIMEOUT)
                     .GET()
                     .build();
                 HttpResponse<String> resp = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
@@ -479,38 +571,31 @@ public class VppWeatherServiceImpl implements IVppWeatherService
             }
             catch (ServiceException e)
             {
-                throw e;
+                last = e;
+                log.warn("weather fetch attempt {}/{} failed: {}", attempt, FETCH_ATTEMPTS, e.getMessage());
             }
             catch (Exception e)
             {
                 last = e;
-                log.warn("weather fetch attempt {}/3 failed: {}", attempt, e.getMessage());
-                try
-                {
-                    Thread.sleep(400L * attempt);
-                }
-                catch (InterruptedException ie)
-                {
-                    Thread.currentThread().interrupt();
-                    break;
-                }
+                log.warn("weather fetch attempt {}/{} failed: {}", attempt, FETCH_ATTEMPTS, e.getMessage());
             }
         }
-        log.warn("weather fetch failed: {}", last != null ? last.getMessage() : "unknown");
-        throw new ServiceException("\u65E0\u6CD5\u83B7\u53D6\u6C14\u8C61\u6570\u636E\uFF0C\u8BF7\u68C0\u67E5\u670D\u52A1\u5668\u5916\u7F51\u6216\u7A0D\u540E\u91CD\u8BD5");
+        log.warn("weather fetch failed, use demo data: {}", last != null ? last.getMessage() : "unknown");
+        markRemoteDown();
+        return null;
     }
 
     private JSONArray fetchArrayOrObject(String url)
     {
         JSONObject one = null;
         Exception last = null;
-        for (int attempt = 1; attempt <= 3; attempt++)
+        for (int attempt = 1; attempt <= FETCH_ATTEMPTS; attempt++)
         {
             try
             {
                 HttpRequest req = HttpRequest.newBuilder()
                     .uri(URI.create(url))
-                    .timeout(Duration.ofSeconds(60))
+                    .timeout(REQUEST_TIMEOUT)
                     .GET()
                     .build();
                 HttpResponse<String> resp = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
@@ -529,44 +614,148 @@ public class VppWeatherServiceImpl implements IVppWeatherService
             }
             catch (ServiceException e)
             {
-                throw e;
+                last = e;
+                log.warn("weather multi fetch attempt {}/{} failed: {}", attempt, FETCH_ATTEMPTS, e.getMessage());
             }
             catch (Exception e)
             {
                 last = e;
-                log.warn("weather multi fetch attempt {}/3 failed: {}", attempt, e.getMessage());
-                try
-                {
-                    Thread.sleep(400L * attempt);
-                }
-                catch (InterruptedException ie)
-                {
-                    Thread.currentThread().interrupt();
-                    break;
-                }
+                log.warn("weather multi fetch attempt {}/{} failed: {}", attempt, FETCH_ATTEMPTS, e.getMessage());
             }
         }
         if (last != null)
         {
-            log.warn("weather multi fetch failed: {}", last.getMessage());
-            throw new ServiceException("\u65E0\u6CD5\u83B7\u53D6\u6C14\u8C61\u6570\u636E\uFF0C\u8BF7\u68C0\u67E5\u670D\u52A1\u5668\u5916\u7F51\u6216\u7A0D\u540E\u91CD\u8BD5");
+            log.warn("weather multi fetch failed, use demo data: {}", last.getMessage());
+            markRemoteDown();
+            return null;
         }
         JSONArray arr = new JSONArray();
-        // 多坐标失败时退化为逐城请求
         if (one != null && one.getJSONObject("current") != null && CITIES.length == 1)
         {
             arr.add(one);
             return arr;
         }
-        for (String[] c : CITIES)
+        if (one != null)
         {
-            String u = "https://api.open-meteo.com/v1/forecast?latitude=" + c[1]
-                + "&longitude=" + c[2]
-                + "&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m,shortwave_radiation"
-                + "&timezone=Asia%2FShanghai";
-            arr.add(fetchObject(u));
+            arr.add(one);
+            return arr;
         }
-        return arr;
+        markRemoteDown();
+        return null;
+    }
+
+    /** 外网不可达时的山西气象演示数据，保证页面可演示 */
+    private Map<String, Object> demoCurrent()
+    {
+        List<Map<String, Object>> cities = new ArrayList<>();
+        LocalDate today = LocalDate.now();
+        for (int i = 0; i < CITIES.length; i++)
+        {
+            String[] c = CITIES[i];
+            double base = seasonalMean(today) + (i % 3) * 0.6 - 0.6;
+            double wind = 4.5 + (i % 4);
+            double rad = Math.max(0, seasonalRadiation(today) * 0.045);
+            int code = today.getMonthValue() >= 6 && today.getMonthValue() <= 8 ? 1 : 2;
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("name", c[0]);
+            row.put("lat", Double.parseDouble(c[1]));
+            row.put("lon", Double.parseDouble(c[2]));
+            row.put("temp", round1(base));
+            row.put("humidity", 45 + (i % 5) * 3);
+            row.put("wind", round1(wind));
+            row.put("radiation", round1(rad));
+            row.put("code", code);
+            row.put("sky", skyText(code));
+            row.putAll(priceImpact(base + 3, base - 3, seasonalRadiation(today), wind, 0));
+            cities.add(row);
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("source", "\u6F14\u793A\u6570\u636E\uFF08Open-Meteo \u4E0D\u53EF\u8FBE\uFF09");
+        out.put("offline", true);
+        out.put("basePrice", basePrice());
+        out.put("cities", cities);
+        out.put("hint", "\u5F53\u524D\u670D\u52A1\u5668\u65E0\u6CD5\u8BBF\u95EE\u5916\u7F51\u6C14\u8C61\u63A5\u53E3\uFF0C\u5DF2\u5207\u6362\u4E3A\u5C71\u897F\u5B63\u8282\u6F14\u793A\u6570\u636E\u3002");
+        return out;
+    }
+
+    private Map<String, Object> demoForecast(String[] loc, int days)
+    {
+        List<Map<String, Object>> daysOut = demoDailySeries(LocalDate.now(), days);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("city", loc[0]);
+        out.put("lat", Double.parseDouble(loc[1]));
+        out.put("lon", Double.parseDouble(loc[2]));
+        out.put("source", "\u6F14\u793A\u6570\u636E\uFF08Open-Meteo \u4E0D\u53EF\u8FBE\uFF09");
+        out.put("offline", true);
+        out.put("basePrice", basePrice());
+        out.put("days", daysOut);
+        out.put("summary", summarize(daysOut));
+        out.put("hint", "\u5916\u7F51\u8D85\u65F6\uFF0C\u9884\u62A5\u4E3A\u5B63\u8282\u6F14\u793A\u66F2\u7EBF\u3002");
+        return out;
+    }
+
+    private Map<String, Object> demoHistory(String[] loc, LocalDate begin, LocalDate end)
+    {
+        long n = Math.max(1, end.toEpochDay() - begin.toEpochDay() + 1);
+        List<Map<String, Object>> daysOut = demoDailySeries(begin, (int) Math.min(n, 400));
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("city", loc[0]);
+        out.put("beginDate", begin.format(DAY));
+        out.put("endDate", end.format(DAY));
+        out.put("source", "\u6F14\u793A\u6570\u636E\uFF08Open-Meteo \u4E0D\u53EF\u8FBE\uFF09");
+        out.put("offline", true);
+        out.put("basePrice", basePrice());
+        out.put("days", daysOut);
+        out.put("summary", summarize(daysOut));
+        out.put("drivers", driverExplain());
+        out.put("hint", "\u5916\u7F51\u8D85\u65F6\uFF0C\u5386\u53F2\u4E3A\u5C71\u897F\u5B63\u8282\u6F14\u793A\u6570\u636E\u3002");
+        return out;
+    }
+
+    private List<Map<String, Object>> demoDailySeries(LocalDate begin, int dayCount)
+    {
+        List<Map<String, Object>> list = new ArrayList<>();
+        for (int i = 0; i < dayCount; i++)
+        {
+            LocalDate day = begin.plusDays(i);
+            double mean = seasonalMean(day) + 2.2 * Math.sin(i / 5.5) + 0.8 * Math.sin(i / 17.0);
+            double max = mean + 4.5 + (i % 3) * 0.4;
+            double min = mean - 4.0 - (i % 2) * 0.3;
+            double radiation = Math.max(2, seasonalRadiation(day) + 3 * Math.sin(i / 4.0));
+            double wind = 5 + 3 * Math.abs(Math.sin(i / 3.0));
+            double precip = (i % 11 == 0) ? 8 + (i % 5) : ((i % 7 == 0) ? 2.5 : 0);
+            int code = precip > 5 ? 61 : (radiation > 18 ? 0 : 2);
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("date", day.format(DAY));
+            row.put("tempMax", round1(max));
+            row.put("tempMin", round1(min));
+            row.put("tempMean", round1(mean));
+            row.put("radiation", round1(radiation));
+            row.put("windMax", round1(wind));
+            row.put("precip", round1(precip));
+            row.put("code", code);
+            row.put("sky", skyText(code));
+            row.put("hdd", round1(Math.max(0, HDD_BASE - mean)));
+            row.put("cdd", round1(Math.max(0, mean - CDD_BASE)));
+            row.putAll(priceImpact(max, min, radiation, wind, precip));
+            list.add(row);
+        }
+        return list;
+    }
+
+    /** 山西大致月均气温（演示用） */
+    private static double seasonalMean(LocalDate day)
+    {
+        double[] monthMean = { -5, -2, 5, 13, 19, 24, 26, 24, 19, 12, 4, -3 };
+        int m = day.getMonthValue();
+        return monthMean[m - 1];
+    }
+
+    /** 短波辐射日累计 MJ/m2 粗估 */
+    private static double seasonalRadiation(LocalDate day)
+    {
+        double[] monthRad = { 8, 11, 15, 18, 21, 23, 22, 20, 16, 12, 9, 7 };
+        return monthRad[day.getMonthValue() - 1];
     }
 
     private static double num(JSONArray arr, int i)

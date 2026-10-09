@@ -26,10 +26,12 @@ import com.alibaba.fastjson2.JSON;
 import com.alibaba.fastjson2.JSONArray;
 import com.alibaba.fastjson2.JSONObject;
 import com.ruoyi.common.exception.ServiceException;
+import com.ruoyi.common.utils.SecurityUtils;
 import com.ruoyi.common.utils.StringUtils;
 import com.ruoyi.system.domain.VppKbArticle;
 import com.ruoyi.system.domain.VppPriceCompareDay;
 import com.ruoyi.system.domain.VppPriceCurve;
+import com.ruoyi.system.mapper.VppKbMapper;
 import com.ruoyi.system.mapper.VppPriceCompareMapper;
 import com.ruoyi.system.service.ISysConfigService;
 import com.ruoyi.system.service.IVppKbService;
@@ -83,6 +85,9 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
 
     @Autowired
     private IVppKbService kbService;
+
+    @Autowired
+    private VppKbMapper kbMapper;
 
     private final HttpClient http = HttpClient.newBuilder()
         .connectTimeout(Duration.ofSeconds(4))
@@ -428,6 +433,41 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
     }
 
     @Override
+    public Map<String, Object> archiveReviewToKb(String tradeDate, String city, String username)
+    {
+        LocalDate d = parseDay(tradeDate, latestActualDay());
+        String c = normalizeCity(city);
+        if (isForecastOnly(d))
+        {
+            throw new ServiceException("该交易日为今天或未来，尚无实际电价，无法入库。请改选 D-1 及更早日期。");
+        }
+        Date day = toDate(d);
+        VppPriceCompareDay cmpRow = ensureCompareRowHasAiReview(d, c);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("tradeDate", d.format(DAY));
+        out.put("city", c);
+        out.putAll(saveAiReviewToKb(d, c, cmpRow, "误差调优，写入知识库", null, username));
+        return out;
+    }
+
+    /**
+     * 入库前确保 compare 表已有 ai_review；缺失时按当日对比指标自动生成并落库。
+     */
+    private VppPriceCompareDay ensureCompareRowHasAiReview(LocalDate d, String city)
+    {
+        Date day = toDate(d);
+        VppPriceCompareDay cmpRow = priceMapper.selectCompare(day, city);
+        if (cmpRow != null && StringUtils.isNotEmpty(cmpRow.getAiReview()))
+        {
+            return cmpRow;
+        }
+        Map<String, Object> cmp = compareDay(d, city);
+        ShanxiDayStat stat = shanxiStatProvider.dayStat(d);
+        generateAndPersistErrorJudgment(d, city, stat, cmp);
+        return priceMapper.selectCompare(day, city);
+    }
+
+    @Override
     public Map<String, Object> chatReview(String tradeDate, String city, String message, List<?> history)
     {
         LocalDate d = parseDay(tradeDate, latestActualDay());
@@ -447,14 +487,39 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
             blocked.put("kbSaved", false);
             return blocked;
         }
+
+        Date day = toDate(d);
+        VppPriceCompareDay cmpRow = priceMapper.selectCompare(day, c);
+
+        // 确认入库不依赖 DeepSeek，直接写入知识库
+        if (looksLikeConfirmAnalysisOk(message.trim()))
+        {
+            cmpRow = ensureCompareRowHasAiReview(d, c);
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("tradeDate", d.format(DAY));
+            out.put("city", c);
+            out.put("role", "assistant");
+            Map<String, Object> kbResult = saveAiReviewToKb(d, c, cmpRow, message.trim(), null, null);
+            out.putAll(kbResult);
+            if (Boolean.TRUE.equals(kbResult.get("kbSaved")))
+            {
+                out.put("reply", Boolean.TRUE.equals(kbResult.get("kbAlreadyExists"))
+                    ? "该日调优误差判断已在知识库中，无需重复入库。"
+                    : "已确认并将当日调优误差判断写入调控与电价知识库。");
+            }
+            else
+            {
+                out.put("reply", String.valueOf(kbResult.getOrDefault("kbError", "入库失败")));
+            }
+            return out;
+        }
+
         if (!deepSeekClient.isReady())
         {
             throw new ServiceException("DeepSeek \u672a\u914d\u7f6e\uff1a\u8bf7\u586b\u5199 vpp.deepseek.api-key");
         }
 
-        Date day = toDate(d);
         ShanxiDayStat stat = shanxiStatProvider.dayStat(d);
-        VppPriceCompareDay cmpRow = priceMapper.selectCompare(day, c);
         Map<String, Object> cmp = new LinkedHashMap<>();
         if (cmpRow != null)
         {
@@ -508,13 +573,7 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
         out.put("reply", reply);
         out.put("role", "assistant");
 
-        // 用户确认「分析没问题」→ 直接把当日调优误差判断写入电价知识；讨论原因对错则提炼后写入
-        if (looksLikeConfirmAnalysisOk(message.trim()))
-        {
-            Map<String, Object> kbResult = saveAiReviewToKb(d, c, cmpRow, message.trim(), reply);
-            out.putAll(kbResult);
-        }
-        else if (looksLikeErrorJudgmentTalk(message.trim()))
+        if (looksLikeErrorJudgmentTalk(message.trim()))
         {
             Map<String, Object> kbResult = trySaveErrorJudgmentToKb(d, c, stat, cmpRow, message.trim(), reply);
             out.putAll(kbResult);
@@ -744,7 +803,7 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
      * 用户确认分析没问题：直接把当日调优误差判断写入「电价」类知识条目。
      */
     private Map<String, Object> saveAiReviewToKb(LocalDate d, String city, VppPriceCompareDay cmpRow,
-        String userMessage, String assistantReply)
+        String userMessage, String assistantReply, String username)
     {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("kbSaved", false);
@@ -755,6 +814,16 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
             {
                 out.put("kbSkipped", true);
                 out.put("kbError", "尚无调优误差判断，请先「拉取并对比」或「AI 复盘」");
+                return out;
+            }
+            String paramHint = "tradeDate=" + d.format(DAY) + ",city=" + city;
+            VppKbArticle existing = kbMapper.selectByParamHint("PRICE", "PRICE_ERR", paramHint);
+            if (existing != null)
+            {
+                out.put("kbSaved", true);
+                out.put("kbAlreadyExists", true);
+                out.put("kbArticleId", existing.getArticleId());
+                out.put("kbTitle", existing.getTitle());
                 return out;
             }
             String title = "电价调优误差判断 · " + d.format(DAY) + " · " + city;
@@ -776,7 +845,8 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
             }
             body.append("【调优误差判断】\n").append(review);
 
-            VppKbArticle article = buildPriceKbArticle(title, summary, body.toString(), d, city, "PEAK_DOWN");
+            String operator = StringUtils.isNotEmpty(username) ? username : SecurityUtils.getUsername();
+            VppKbArticle article = buildPriceKbArticle(title, summary, body.toString(), d, city, "PEAK_DOWN", operator);
             kbService.insert(article);
             out.put("kbSaved", true);
             out.put("kbArticleId", article.getArticleId());
@@ -886,7 +956,8 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
             }
             body.append(content);
 
-            VppKbArticle article = buildPriceKbArticle(title, summary, body.toString(), d, city, scenario);
+            VppKbArticle article = buildPriceKbArticle(title, summary, body.toString(), d, city, scenario,
+                SecurityUtils.getUsername());
             article.setKeywords(keywords.length() > 200 ? keywords.substring(0, 200) : keywords);
             kbService.insert(article);
             out.put("kbSaved", true);
@@ -904,7 +975,7 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
     }
 
     private VppKbArticle buildPriceKbArticle(String title, String summary, String content,
-        LocalDate d, String city, String scenario)
+        LocalDate d, String city, String scenario, String username)
     {
         VppKbArticle article = new VppKbArticle();
         article.setTitle(title);
@@ -917,7 +988,7 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
         article.setParamHint("tradeDate=" + d.format(DAY) + ",city=" + city);
         article.setPriority(40);
         article.setStatus("0");
-        article.setCreateBy("deepseek");
+        article.setCreateBy(StringUtils.isNotEmpty(username) ? username : "system");
         article.setRemark("电价知识·预测对比调优误差判断");
         return article;
     }

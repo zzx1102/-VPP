@@ -4,7 +4,7 @@
     <div class="page-hero">
       <div>
         <h3>申报汇总</h3>
-        <p>查看可调能力申报列表；草稿可提交/删除，已提交在交易日 D-1 及更早可撤回为草稿。</p>
+        <p>查看可调能力申报列表（负荷用最大/最小负荷，电源用最大/最小出力，储能与聚合用最大/最小功率）；草稿可提交/删除，已提交在交易日 D-1 及更早可撤回为草稿。</p>
       </div>
     </div>
 
@@ -36,8 +36,9 @@
       <el-table-column label="交易日" prop="tradeDate" width="120" align="center">
         <template #default="scope">{{ formatDate(scope.row.tradeDate) }}</template>
       </el-table-column>
-      <el-table-column label="最大上调" prop="maxUpMw" width="100" align="center" />
-      <el-table-column label="最大下调" prop="maxDownMw" width="100" align="center" />
+      <el-table-column label="额定功率" prop="ratedMw" width="100" align="center">
+        <template #default="scope">{{ scope.row.ratedMw ?? scope.row.aggregateMw ?? '-' }}</template>
+      </el-table-column>
       <el-table-column label="状态" prop="status" width="110" align="center">
         <template #default="scope">
           <el-tag v-if="scope.row.status === 'DRAFT'" type="info">草稿</el-tag>

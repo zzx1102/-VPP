@@ -28,6 +28,9 @@ public interface IVppPriceCompareService
      */
     Map<String, Object> chatReview(String tradeDate, String city, String message, java.util.List<?> history);
 
+    /** Save confirmed ai_review to PRICE knowledge base (no DeepSeek required). */
+    Map<String, Object> archiveReviewToKb(String tradeDate, String city, String username);
+
     /** Query page payload: curves + metrics + meta. */
     Map<String, Object> queryDay(String tradeDate, String city);
 

@@ -21,6 +21,9 @@ public class VppFlexDeclaration extends BaseEntity
     private String status;
     private BigDecimal maxUpMw;
     private BigDecimal maxDownMw;
+    /** 户号额定功率，申报最大功率参考上限 */
+    private BigDecimal ratedMw;
+    private BigDecimal aggregateMw;
     private List<VppFlexItem> items;
 
     public Long getDeclarationId() { return declarationId; }
@@ -39,6 +42,10 @@ public class VppFlexDeclaration extends BaseEntity
     public void setMaxUpMw(BigDecimal maxUpMw) { this.maxUpMw = maxUpMw; }
     public BigDecimal getMaxDownMw() { return maxDownMw; }
     public void setMaxDownMw(BigDecimal maxDownMw) { this.maxDownMw = maxDownMw; }
+    public BigDecimal getRatedMw() { return ratedMw; }
+    public void setRatedMw(BigDecimal ratedMw) { this.ratedMw = ratedMw; }
+    public BigDecimal getAggregateMw() { return aggregateMw; }
+    public void setAggregateMw(BigDecimal aggregateMw) { this.aggregateMw = aggregateMw; }
     public List<VppFlexItem> getItems() { return items; }
     public void setItems(List<VppFlexItem> items) { this.items = items; }
 }

@@ -25,17 +25,17 @@ public interface IVppFlexService
     int remove(Long declarationId);
 
     /**
-     * 已提交申报 96 点上下调明细；无提交或已撤回返回空列表。
+     * 已提交申报 96 点最大/最小功率明细；无提交或已撤回返回空列表。
      */
     List<VppFlexItem> selectSubmittedItems(Long meterId, Date tradeDate);
 
     /**
-     * 已提交申报各点下调能力；无提交返回空 Map。
+     * 已提交申报各点可下调空间（最大功率 − 最小功率）；无提交返回空 Map。
      */
     Map<Integer, BigDecimal> selectSubmittedDownByPoint(Long meterId, Date tradeDate);
 
     /**
-     * 调控窗口内已提交下调能力均值；无提交返回 null（调用方回退户号 max_down）。
+     * 调控窗口内已提交可调空间均值；无提交返回 null（调用方回退户号 max_down）。
      */
     BigDecimal selectSubmittedWindowDownAvg(Long meterId, Date tradeDate, int startPoint, int endPoint);
 }

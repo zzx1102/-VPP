@@ -28,6 +28,10 @@
         delete from vpp_load_point where meter_id = #{meterId} and trade_date = date(#{tradeDate})
     </delete>
 
+    <delete id="deleteByMeterId">
+        delete from vpp_load_point where meter_id = #{meterId}
+    </delete>
+
     <!-- 幂等写入：并发补数 / 重复生成时不因 uk_load 报错 -->
     <insert id="batchInsert">
         insert into vpp_load_point(meter_id, trade_date, point_index, baseline_mw, actual_mw, actual_after_mw, source, create_time)

@@ -41,14 +41,14 @@ public class VppControlController extends BaseController
         return getDataTable(controlService.selectPlanList(query));
     }
 
-    @PreAuthorize("@ss.hasPermi('vpp:plan:list')")
+    @PreAuthorize("@ss.hasPermi('vpp:plan:query')")
     @GetMapping("/plan/{planId}")
     public AjaxResult getPlan(@PathVariable Long planId)
     {
         return success(controlService.selectPlanById(planId));
     }
 
-    @PreAuthorize("@ss.hasPermi('vpp:plan:list')")
+    @PreAuthorize("@ss.hasPermi('vpp:plan:add')")
     @Log(title = "VPP Control Plan", businessType = BusinessType.INSERT)
     @PostMapping("/plan")
     public AjaxResult addPlan(@RequestBody VppControlPlan plan)
@@ -57,7 +57,7 @@ public class VppControlController extends BaseController
         return toAjax(controlService.createPlan(plan));
     }
 
-    @PreAuthorize("@ss.hasPermi('vpp:plan:list')")
+    @PreAuthorize("@ss.hasPermi('vpp:plan:edit')")
     @Log(title = "VPP Control Plan Items", businessType = BusinessType.UPDATE)
     @PutMapping("/plan/{planId}/items")
     public AjaxResult updatePlanItems(@PathVariable Long planId, @RequestBody List<VppControlPlanItem> items)
@@ -65,7 +65,7 @@ public class VppControlController extends BaseController
         return toAjax(controlService.updatePlanItemTargets(planId, items, getUsername()));
     }
 
-    @PreAuthorize("@ss.hasPermi('vpp:plan:list')")
+    @PreAuthorize("@ss.hasPermi('vpp:plan:dispatch')")
     @Log(title = "VPP Control Dispatch", businessType = BusinessType.UPDATE)
     @PutMapping("/plan/dispatch/{planId}")
     public AjaxResult dispatch(@PathVariable Long planId)
@@ -73,7 +73,7 @@ public class VppControlController extends BaseController
         return toAjax(controlService.dispatchSim(planId, getUsername()));
     }
 
-    @PreAuthorize("@ss.hasPermi('vpp:plan:list')")
+    @PreAuthorize("@ss.hasPermi('vpp:plan:remove')")
     @Log(title = "VPP Control Plan", businessType = BusinessType.DELETE)
     @DeleteMapping("/plan/{planId}")
     public AjaxResult remove(@PathVariable Long planId)
@@ -81,7 +81,7 @@ public class VppControlController extends BaseController
         return toAjax(controlService.removePlan(planId));
     }
 
-    @PreAuthorize("@ss.hasPermi('vpp:plan:list')")
+    @PreAuthorize("@ss.hasPermi('vpp:execution:list')")
     @GetMapping("/execution/list")
     public TableDataInfo executionList(VppControlExecution query)
     {

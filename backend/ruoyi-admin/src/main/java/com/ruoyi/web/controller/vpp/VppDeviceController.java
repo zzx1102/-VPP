@@ -51,6 +51,7 @@ public class VppDeviceController extends BaseController
     }
 
     /** List active devices by meter */
+    @PreAuthorize("@ss.hasPermi('vpp:device:query')")
     @GetMapping("/byMeter/{meterId:\\d+}")
     public AjaxResult byMeter(@PathVariable Long meterId)
     {
@@ -104,6 +105,7 @@ public class VppDeviceController extends BaseController
         return success(message);
     }
 
+    @PreAuthorize("@ss.hasPermi('vpp:device:import')")
     @PostMapping("/importTemplate")
     public void importTemplate(HttpServletResponse response)
     {

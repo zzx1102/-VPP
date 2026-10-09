@@ -64,6 +64,7 @@ import { getDailyLoad, generateLoad } from '@/api/vpp/load'
 import { meterOptions as fetchMeterOptions } from '@/api/vpp/meter'
 import { listFlex, getFlex } from '@/api/vpp/flex'
 import { initDemo } from '@/api/vpp/demo'
+import { flexBoundTerms } from '@/utils/vppFlexTerms'
 import * as echarts from 'echarts'
 import { useRoute } from 'vue-router'
 
@@ -81,9 +82,6 @@ const latestList = ref([])
 const flexItems = ref([])
 const flexStatus = ref('')
 
-const FLEX_UP = '上调能力'
-const FLEX_DOWN = '下调能力'
-
 const resourceOptions = [
   { label: '负荷资源', value: 'LOAD' },
   { label: '电源资源', value: 'PV' },
@@ -94,7 +92,7 @@ const resourceOptions = [
 const TYPE_UI = {
   LOAD: {
     title: '单日负荷曲线',
-    desc: '负荷资源：96 点基线 / 实际 / 调控后负荷，并叠加可调申报的上调/下调 MW。当天实测仅到当前时刻；页面默认实时自动刷新。',
+    desc: '负荷资源：96 点基线 / 实际 / 调控后负荷，并叠加可调申报的最大/最小负荷。当天实测仅到当前时刻；页面默认实时自动刷新。',
     baseline: '基线负荷',
     actual: '实际负荷',
     after: '调控后负荷',
@@ -106,7 +104,7 @@ const TYPE_UI = {
   },
   PV: {
     title: '单日电源出力曲线',
-    desc: '电源资源：96 点基线 / 实际 / 调控后出力（限发），并叠加可调申报的上调/下调 MW。当天实测仅到当前时刻。',
+    desc: '电源资源：96 点基线 / 实际 / 调控后出力（限发），并叠加可调申报的最大/最小出力。当天实测仅到当前时刻。',
     baseline: '基线出力',
     actual: '实际出力',
     after: '调控后出力',
@@ -118,7 +116,7 @@ const TYPE_UI = {
   },
   STORAGE: {
     title: '单日储能功率曲线',
-    desc: '储能资源：96 点基线 / 实际 / 调控后充放电功率，并叠加可调申报的上调/下调 MW。当天实测仅到当前时刻。',
+    desc: '储能资源：96 点基线 / 实际 / 调控后充放电功率，并叠加可调申报的最大/最小功率。当天实测仅到当前时刻。',
     baseline: '基线功率',
     actual: '实际功率',
     after: '调控后功率',
@@ -130,7 +128,7 @@ const TYPE_UI = {
   },
   CHARGE: {
     title: '单日聚合资源曲线',
-    desc: '聚合资源：多类打包出口的 96 点基线 / 实际 / 调控后功率，并叠加可调申报的上调/下调 MW。当天实测仅到当前时刻。',
+    desc: '聚合资源：多类打包出口的 96 点基线 / 实际 / 调控后功率，并叠加可调申报的最大/最小功率。当天实测仅到当前时刻。',
     baseline: '基线功率',
     actual: '实际功率',
     after: '调控后功率',
@@ -161,6 +159,9 @@ const currentType = computed(() => {
 })
 
 const labels = computed(() => TYPE_UI[currentType.value])
+const flexTerms = computed(() => flexBoundTerms(currentType.value))
+const flexMaxName = computed(() => flexTerms.value.max)
+const flexMinName = computed(() => flexTerms.value.min)
 
 const pageTitle = computed(() => labels.value.title)
 const pageDesc = computed(() => labels.value.desc)
@@ -282,16 +283,16 @@ function ensureChart() {
 }
 
 function buildFlexSeries() {
-  const up = []
-  const down = []
+  const maxArr = []
+  const minArr = []
   const map = {}
   ;(flexItems.value || []).forEach(p => { map[p.pointIndex] = p })
   for (let i = 0; i < 96; i++) {
     const p = map[i]
-    up.push(p && p.upMw != null ? Number(p.upMw) : null)
-    down.push(p && p.downMw != null ? Number(p.downMw) : null)
+    maxArr.push(p && p.maxMw != null ? Number(p.maxMw) : null)
+    minArr.push(p && p.minMw != null ? Number(p.minMw) : null)
   }
-  return { up, down }
+  return { maxArr, minArr }
 }
 
 function fetchFlexItems() {
@@ -346,10 +347,12 @@ function renderChart(list) {
       after.push(p.actualAfterMw != null ? Number(p.actualAfterMw) : null)
     }
   }
-  const { up, down } = buildFlexSeries()
+  const { maxArr, minArr } = buildFlexSeries()
   const showFlex = hasFlex.value
+  const flexMax = flexMaxName.value
+  const flexMin = flexMinName.value
   const legendData = [L.baseline, L.actual, L.after]
-  if (showFlex) legendData.push(FLEX_UP, FLEX_DOWN)
+  if (showFlex) legendData.push(flexMax, flexMin)
   const nowLabel = isToday ? pointToLabel(cutIdx) : null
   const series = [
     {
@@ -382,20 +385,20 @@ function renderChart(list) {
   if (showFlex) {
     series.push(
       {
-        name: FLEX_UP,
+        name: flexMax,
         type: 'line',
         smooth: false,
         showSymbol: false,
-        data: up,
+        data: maxArr,
         lineStyle: { width: 2, color: '#e07a5f', type: 'dashed' },
         itemStyle: { color: '#e07a5f' }
       },
       {
-        name: FLEX_DOWN,
+        name: flexMin,
         type: 'line',
         smooth: false,
         showSymbol: false,
-        data: down,
+        data: minArr,
         lineStyle: { width: 2, color: '#d4a84b', type: 'dashed' },
         itemStyle: { color: '#d4a84b' }
       }

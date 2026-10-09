@@ -12,6 +12,8 @@ public interface VppLoadPointMapper
 
     int deleteByMeterDate(@Param("meterId") Long meterId, @Param("tradeDate") Date tradeDate);
 
+    int deleteByMeterId(Long meterId);
+
     int batchInsert(@Param("list") List<VppLoadPoint> list);
 
     int updateAfterMw(VppLoadPoint point);

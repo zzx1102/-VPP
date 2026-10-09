@@ -1,0 +1,117 @@
+/* 虚拟电厂深蓝主题。沙盘位于 iframe，故单独定义色板。 */
+:root {
+  --bg: #071b30;
+  --panel: #0a1f33;
+  --panel-raised: #102d48;
+  --border: rgba(58, 160, 216, .3);
+  --text: #e8f6ff;
+  --text-2: #a7c1d7;
+  --blue: #3aa0d8;
+  --red: #ff6b74;
+  --green: #45d3a0;
+  --orange: #f5bb65;
+  color-scheme: dark;
+}
+html, body {
+  background: var(--bg);
+  color: var(--text);
+  overscroll-behavior: none;
+}
+#topbar, #library, #detail, #hintbar {
+  background: var(--panel);
+  color: var(--text);
+  border-color: var(--border);
+}
+#topbar { box-shadow: 0 1px 0 rgba(58,160,216,.12); }
+.logo, .lib-title, .detail-title { color: #e8f6ff; }
+#main { min-height: 0; }
+#library, #detail { min-height: 0; flex-shrink: 0; }
+#viewport { min-width: 0; overflow: hidden; overscroll-behavior: contain; background: #071b30; }
+#viewport canvas { touch-action: none; }
+.btn, .lib-item, .modal-box input[type="text"] {
+  background: var(--panel-raised);
+  border-color: var(--border);
+  color: var(--text);
+}
+.btn:hover, .lib-item:hover {
+  background: #174366;
+  border-color: #5ec8f0;
+  color: #e8f6ff;
+}
+.btn-primary { background: #176b9a; border-color: #3aa0d8; color: #fff; }
+.btn-primary:hover { background: #2188bf; color: #fff; }
+.btn-danger:hover, .connection-remove:hover {
+  background: rgba(255,107,116,.15);
+  border-color: var(--red);
+  color: var(--red);
+}
+.lib-item { box-shadow: inset 0 1px 0 rgba(255,255,255,.025); }
+.lib-foot, .lib-cat, .stat-label, .detail-empty, .d-row .k, .d-section,
+.connection-help, .connection-empty, .range-val, #hintbar { color: var(--text-2); }
+.d-row { background: #102d48; border: 1px solid rgba(58,160,216,.12); }
+.d-row .v, .d-head .name { color: var(--text); }
+.connection-row { border-color: var(--border); }
+.connection-empty { background: rgba(58,160,216,.05); }
+.connection-hint {
+  background: rgba(10,31,51,.96);
+  border-color: #3aa0d8;
+  color: #e8f6ff;
+  box-shadow: 0 5px 18px rgba(0,0,0,.3);
+}
+#connection-hint-text { color: #c8dced; }
+.switch .slider { background: #385775; }
+.switch .slider::before { background: #e8f6ff; }
+.soc-bar { background: #17344e; }
+#lib-list, #detail-body { overscroll-behavior: contain; scrollbar-gutter: stable; }
+.modal { background: rgba(2,10,24,.72); }
+.modal-box { background: #0a1f33; border: 1px solid var(--border); color: var(--text); }
+.modal-box input[type="text"]::placeholder { color: #7895ad; }
+#toast { background: #102d48; color: #e8f6ff; border: 1px solid var(--border); }
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: #071b30; }
+::-webkit-scrollbar-thumb { background: #285775; border-radius: 5px; }
+::-webkit-scrollbar-thumb:hover { background: #3aa0d8; }
+
+/* 视角与摆盘快捷操作 */
+.stage-controls {
+  position: absolute;
+  z-index: 6;
+  top: 12px;
+  left: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.stage-button {
+  padding: 7px 11px;
+  border: 1px solid rgba(94,200,240,.38);
+  border-radius: 7px;
+  background: rgba(10,31,51,.94);
+  color: #dff3ff;
+  font: 12px "Microsoft YaHei", sans-serif;
+  cursor: pointer;
+  box-shadow: 0 4px 16px rgba(2,10,24,.24);
+}
+.stage-button:hover, .stage-button:focus-visible {
+  border-color: #5ec8f0;
+  background: #174366;
+  color: #fff;
+}
+.stage-legend {
+  position: absolute;
+  z-index: 4;
+  bottom: 12px;
+  left: 12px;
+  display: flex;
+  gap: 11px;
+  padding: 7px 10px;
+  border: 1px solid rgba(58,160,216,.22);
+  border-radius: 7px;
+  background: rgba(7,27,48,.83);
+  color: #bcd9ea;
+  font-size: 11px;
+  pointer-events: none;
+}
+.stage-legend span:nth-child(1) { color: #64d5e8; }
+.stage-legend span:nth-child(2) { color: #83b9ec; }
+.stage-legend span:nth-child(3) { color: #6ed3bd; }

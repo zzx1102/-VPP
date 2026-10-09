@@ -106,6 +106,7 @@ public class VppMeterController extends BaseController
         return success(message);
     }
 
+    @PreAuthorize("@ss.hasPermi('vpp:meter:import')")
     @PostMapping("/importTemplate")
     public void importTemplate(HttpServletResponse response)
     {

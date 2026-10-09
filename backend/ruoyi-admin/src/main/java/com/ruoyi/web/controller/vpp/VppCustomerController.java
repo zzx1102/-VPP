@@ -73,6 +73,7 @@ public class VppCustomerController extends BaseController
         return toAjax(customerService.deleteVppCustomerByIds(customerIds));
     }
 
+    @PreAuthorize("@ss.hasPermi('vpp:customer:list')")
     @GetMapping("/options")
     public AjaxResult options()
     {

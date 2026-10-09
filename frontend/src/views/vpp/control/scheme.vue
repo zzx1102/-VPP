@@ -37,12 +37,20 @@
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="100" align="center" fixed="right">
+      <el-table-column label="操作" width="140" align="center" fixed="right">
         <template #default="scope">
           <el-button link type="primary" @click="handleEdit(scope.row)">编辑</el-button>
+          <el-button link type="danger" @click="handleDelete(scope.row)">删除</el-button>
         </template>
       </el-table-column>
     </el-table>
+    <pagination
+      v-show="total > 0"
+      :total="total"
+      v-model:page="queryParams.pageNum"
+      v-model:limit="queryParams.pageSize"
+      @pagination="getList"
+    />
 
     <el-dialog :title="form.schemeId ? '编辑方案' : '新增方案'" v-model="open" width="560px" append-to-body destroy-on-close>
       <el-form ref="formRef" :model="form" :rules="rules" label-width="100px">
@@ -83,15 +91,16 @@
 
 /** 调控方案库：维护分摊模式（均衡/工业优先等） */
 <script setup name="VppControlScheme">
-import { listScheme, updateScheme, addScheme } from '@/api/vpp/gov'
+import { listScheme, updateScheme, addScheme, delScheme } from '@/api/vpp/gov'
 
 const { proxy } = getCurrentInstance()
 const loading = ref(false)
 const saving = ref(false)
 const open = ref(false)
 const list = ref([])
+const total = ref(0)
 const formRef = ref()
-const queryParams = reactive({ schemeName: undefined, allocMode: undefined })
+const queryParams = reactive({ pageNum: 1, pageSize: 10, schemeName: undefined, allocMode: undefined })
 const form = ref({})
 const modeOptions = [
   { v: 'BALANCED', l: '均衡分摊' },
@@ -112,10 +121,23 @@ function getList() {
   loading.value = true
   listScheme(queryParams).then(res => {
     list.value = res.rows || []
+    total.value = res.total || 0
   }).finally(() => { loading.value = false })
 }
 
-function handleQuery() { getList() }
+function handleQuery() {
+  queryParams.pageNum = 1
+  getList()
+}
+
+function handleDelete(row) {
+  proxy.$modal.confirm(`确认删除方案「${row.schemeName}」？`).then(() => {
+    return delScheme(row.schemeId)
+  }).then(() => {
+    proxy.$modal.msgSuccess('已删除')
+    getList()
+  }).catch(() => {})
+}
 
 function handleAdd() {
   form.value = {

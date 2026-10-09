@@ -2,14 +2,20 @@ package com.ruoyi.system.service.impl;
 
 import java.math.BigDecimal;
 import java.util.List;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import com.ruoyi.common.exception.ServiceException;
 import com.ruoyi.common.utils.StringUtils;
 import com.ruoyi.system.domain.VppCustomer;
 import com.ruoyi.system.domain.VppMeter;
+import com.ruoyi.system.domain.VppControlPlan;
 import com.ruoyi.system.mapper.VppCustomerMapper;
 import com.ruoyi.system.mapper.VppDeviceMapper;
+import com.ruoyi.system.mapper.VppControlMapper;
+import com.ruoyi.system.mapper.VppFlexMapper;
+import com.ruoyi.system.mapper.VppLoadPointMapper;
+import com.ruoyi.system.mapper.VppSettlementMapper;
 import com.ruoyi.system.mapper.VppMeterMapper;
 import com.ruoyi.system.service.IVppMeterService;
 
@@ -27,6 +33,18 @@ public class VppMeterServiceImpl implements IVppMeterService
 
     @Autowired
     private VppDeviceMapper deviceMapper;
+
+    @Autowired
+    private VppControlMapper controlMapper;
+
+    @Autowired
+    private VppFlexMapper flexMapper;
+
+    @Autowired
+    private VppLoadPointMapper loadPointMapper;
+
+    @Autowired
+    private VppSettlementMapper settlementMapper;
 
     @Override
     public VppMeter selectVppMeterById(Long meterId)
@@ -62,10 +80,49 @@ public class VppMeterServiceImpl implements IVppMeterService
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public int deleteVppMeterByIds(Long[] meterIds)
     {
         if (meterIds != null && meterIds.length > 0)
         {
+            for (Long meterId : meterIds)
+            {
+                if (meterId == null)
+                {
+                    continue;
+                }
+                VppMeter existing = meterMapper.selectVppMeterById(meterId);
+                if (existing == null)
+                {
+                    continue;
+                }
+
+                // Remove only this meter's rows. Shared multi-meter plans are retained.
+                VppControlPlan planQuery = new VppControlPlan();
+                planQuery.setMeterId(meterId);
+                List<VppControlPlan> plans = controlMapper.selectPlanList(planQuery);
+                settlementMapper.deleteByMeterId(meterId);
+                controlMapper.deleteExecutionsByMeterId(meterId);
+                controlMapper.deletePlanItemsByMeterId(meterId);
+                if (plans != null)
+                {
+                    for (VppControlPlan plan : plans)
+                    {
+                        List<?> remainingItems = plan != null && plan.getPlanId() != null
+                            ? controlMapper.selectPlanItems(plan.getPlanId()) : null;
+                        if (plan != null && plan.getPlanId() != null
+                            && (remainingItems == null || remainingItems.isEmpty()))
+                        {
+                            settlementMapper.deleteByPlanId(plan.getPlanId());
+                            controlMapper.deleteExecutions(plan.getPlanId());
+                            controlMapper.deletePlan(plan.getPlanId());
+                        }
+                    }
+                }
+                flexMapper.deleteByMeterId(meterId);
+                flexMapper.deleteDeclarationsByMeterId(meterId);
+                loadPointMapper.deleteByMeterId(meterId);
+            }
             deviceMapper.deleteByMeterIds(meterIds);
         }
         return meterMapper.deleteVppMeterByIds(meterIds);

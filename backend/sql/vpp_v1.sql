@@ -118,12 +118,12 @@ CREATE TABLE vpp_flex_declaration (
 CREATE TABLE vpp_flex_item (
   item_id           bigint(20)      NOT NULL AUTO_INCREMENT,
   declaration_id    bigint(20)      NOT NULL,
-  point_index       int(4)          NOT NULL,
-  up_mw             decimal(12,3)   DEFAULT 0,
-  down_mw           decimal(12,3)   DEFAULT 0,
+  point_index       int(4)          NOT NULL COMMENT '0-95，每点15分钟',
+  max_mw            decimal(12,3)   DEFAULT 0 COMMENT '该时段最大功率MW',
+  min_mw            decimal(12,3)   DEFAULT 0 COMMENT '该时段最小功率MW',
   PRIMARY KEY (item_id),
   UNIQUE KEY uk_flex_item (declaration_id, point_index)
-) ENGINE=InnoDB COMMENT='可调能力明细';
+) ENGINE=InnoDB COMMENT='可调能力明细(按点最大/最小功率)';
 
 CREATE TABLE vpp_control_plan (
   plan_id           bigint(20)      NOT NULL AUTO_INCREMENT,

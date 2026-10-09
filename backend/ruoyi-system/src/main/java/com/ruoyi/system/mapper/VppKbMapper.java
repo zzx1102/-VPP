@@ -15,6 +15,9 @@ public interface VppKbMapper
 
     int insert(VppKbArticle article);
 
+    VppKbArticle selectByParamHint(@Param("resourceType") String resourceType,
+        @Param("actionCode") String actionCode, @Param("paramHint") String paramHint);
+
     int update(VppKbArticle article);
 
     int deleteById(Long articleId);

@@ -25,9 +25,15 @@ public interface VppControlMapper
 
     int batchInsertPlanItems(@Param("list") List<VppControlPlanItem> list);
 
-    int updatePlanItemTarget(VppControlPlanItem item);
+    int updatePlanItemTarget(@Param("planId") Long planId, @Param("item") VppControlPlanItem item);
 
     int deleteExecutions(Long planId);
+
+    int deleteExecutionsByMeterId(Long meterId);
+
+    int deletePlanItemsByMeterId(Long meterId);
+
+    int countPlansByMeterId(Long meterId);
 
     int batchInsertExecutions(@Param("list") List<VppControlExecution> list);
 

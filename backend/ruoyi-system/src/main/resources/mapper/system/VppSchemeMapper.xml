@@ -71,6 +71,10 @@
         delete from vpp_control_scheme where scheme_id=#{schemeId}
     </delete>
 
+    <select id="countDemandBySchemeId" parameterType="Long" resultType="int">
+        select count(*) from vpp_gov_demand where scheme_id = #{schemeId}
+    </select>
+
     <select id="selectDemandList" parameterType="VppGovDemand" resultMap="DemandResult">
         select d.*, s.scheme_name
         from vpp_gov_demand d

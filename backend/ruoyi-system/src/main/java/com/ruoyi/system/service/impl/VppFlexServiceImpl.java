@@ -11,6 +11,8 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.TimeZone;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -25,7 +27,7 @@ import com.ruoyi.system.mapper.VppMeterMapper;
 import com.ruoyi.system.service.IVppFlexService;
 
 /**
- * VPP-可调申报业务：同户号同日草稿覆盖；已提交不可删；无明细时按户号能力生成默认 96 点。
+ * VPP-可调申报：按 15 分钟点申报最大功率 / 最小功率；同户号同日草稿覆盖。
  */
 @Service
 public class VppFlexServiceImpl implements IVppFlexService
@@ -73,6 +75,8 @@ public class VppFlexServiceImpl implements IVppFlexService
         {
             items = buildDefaultItems(meter);
         }
+        validateItems(items);
+        normalizeItems(items, meter);
 
         String dateStr = tradeDay(decl.getTradeDate());
         VppFlexDeclaration exists = flexMapper.selectByMeterDate(decl.getMeterId(), dateStr);
@@ -80,7 +84,6 @@ public class VppFlexServiceImpl implements IVppFlexService
         {
             if ("SUBMITTED".equals(exists.getStatus()) && !"SUBMITTED".equals(decl.getStatus()))
             {
-                // allow overwrite to draft only when explicitly saving draft again after reopen - keep simple: block
                 throw new ServiceException("该户号当日申报已提交");
             }
             decl.setDeclarationId(exists.getDeclarationId());
@@ -171,6 +174,9 @@ public class VppFlexServiceImpl implements IVppFlexService
         return items != null ? items : Collections.emptyList();
     }
 
+    /**
+     * 各点可下调空间 = max(0, 最大功率 − 最小功率)，供削峰计划封顶。
+     */
     @Override
     public Map<Integer, BigDecimal> selectSubmittedDownByPoint(Long meterId, Date tradeDate)
     {
@@ -182,7 +188,10 @@ public class VppFlexServiceImpl implements IVppFlexService
             {
                 continue;
             }
-            out.put(item.getPointIndex(), item.getDownMw() != null ? item.getDownMw() : BigDecimal.ZERO);
+            BigDecimal max = item.getMaxMw() != null ? item.getMaxMw() : BigDecimal.ZERO;
+            BigDecimal min = item.getMinMw() != null ? item.getMinMw() : BigDecimal.ZERO;
+            BigDecimal band = max.subtract(min).max(BigDecimal.ZERO).setScale(3, RoundingMode.HALF_UP);
+            out.put(item.getPointIndex(), band);
         }
         return out;
     }
@@ -233,9 +242,6 @@ public class VppFlexServiceImpl implements IVppFlexService
         }
     }
 
-    /**
-     * D-1 日内可撤回：今天必须严格早于交易日（交易日当天及之后不可撤）。
-     */
     private void assertWithdrawable(Date tradeDate)
     {
         if (tradeDate == null)
@@ -250,7 +256,6 @@ public class VppFlexServiceImpl implements IVppFlexService
         }
     }
 
-    /** 按北京时间取交易日，避免云主机 UTC 把日期格式化成前一天导致查重失败。 */
     private static String tradeDay(Date tradeDate)
     {
         SimpleDateFormat fmt = new SimpleDateFormat("yyyy-MM-dd");
@@ -258,35 +263,101 @@ public class VppFlexServiceImpl implements IVppFlexService
         return fmt.format(tradeDate);
     }
 
-    private List<VppFlexItem> buildDefaultItems(VppMeter meter)
+    /** 户号额定/聚合功率作为最大功率参考上限 */
+    private static BigDecimal meterPowerCap(VppMeter meter)
     {
+        if (meter.getRatedMw() != null && meter.getRatedMw().compareTo(BigDecimal.ZERO) > 0)
+        {
+            return meter.getRatedMw();
+        }
+        if (meter.getAggregateMw() != null && meter.getAggregateMw().compareTo(BigDecimal.ZERO) > 0)
+        {
+            return meter.getAggregateMw();
+        }
         BigDecimal up = meter.getMaxUpMw() != null ? meter.getMaxUpMw() : BigDecimal.ZERO;
         BigDecimal down = meter.getMaxDownMw() != null ? meter.getMaxDownMw() : BigDecimal.ZERO;
-        if (up.compareTo(BigDecimal.ZERO) <= 0 && meter.getAggregateMw() != null)
+        BigDecimal sum = up.add(down);
+        return sum.compareTo(BigDecimal.ZERO) > 0 ? sum : new BigDecimal("1.000");
+    }
+
+    private void normalizeItems(List<VppFlexItem> items, VppMeter meter)
+    {
+        BigDecimal cap = meterPowerCap(meter);
+        for (VppFlexItem item : items)
         {
-            up = meter.getAggregateMw().multiply(new BigDecimal("0.25")).setScale(3, RoundingMode.HALF_UP);
+            BigDecimal max = item.getMaxMw() != null ? item.getMaxMw() : BigDecimal.ZERO;
+            BigDecimal min = item.getMinMw() != null ? item.getMinMw() : BigDecimal.ZERO;
+            if (max.compareTo(BigDecimal.ZERO) < 0) max = BigDecimal.ZERO;
+            if (min.compareTo(BigDecimal.ZERO) < 0) min = BigDecimal.ZERO;
+            if (cap.compareTo(BigDecimal.ZERO) > 0 && max.compareTo(cap) > 0)
+            {
+                max = cap;
+            }
+            if (min.compareTo(max) > 0)
+            {
+                min = max;
+            }
+            item.setMaxMw(max.setScale(3, RoundingMode.HALF_UP));
+            item.setMinMw(min.setScale(3, RoundingMode.HALF_UP));
         }
-        if (down.compareTo(BigDecimal.ZERO) <= 0 && meter.getAggregateMw() != null)
+    }
+
+    private void validateItems(List<VppFlexItem> items)
+    {
+        if (items.size() != 96)
         {
-            down = meter.getAggregateMw().multiply(new BigDecimal("0.15")).setScale(3, RoundingMode.HALF_UP);
+            throw new ServiceException("可调能力申报必须包含 96 个 15 分钟点位");
         }
-        // 默认上调高于下调
-        if (down.compareTo(up) >= 0 && up.compareTo(BigDecimal.ZERO) > 0)
+        Set<Integer> seen = new HashSet<>();
+        for (VppFlexItem item : items)
         {
-            down = up.multiply(new BigDecimal("0.80")).setScale(3, RoundingMode.HALF_UP);
+            if (item == null || item.getPointIndex() == null || item.getPointIndex() < 0
+                || item.getPointIndex() > 95 || !seen.add(item.getPointIndex()))
+            {
+                throw new ServiceException("点位必须为 0-95 且不能重复");
+            }
+            if ((item.getMaxMw() != null && item.getMaxMw().signum() < 0)
+                || (item.getMinMw() != null && item.getMinMw().signum() < 0))
+            {
+                throw new ServiceException("最大/最小功率不能为负数");
+            }
+            if (item.getMaxMw() != null && item.getMinMw() != null
+                && item.getMinMw().compareTo(item.getMaxMw()) > 0)
+            {
+                throw new ServiceException("最小功率不能大于最大功率");
+            }
+        }
+    }
+
+    private List<VppFlexItem> buildDefaultItems(VppMeter meter)
+    {
+        BigDecimal maxBase = meterPowerCap(meter);
+        BigDecimal minBase = maxBase.multiply(new BigDecimal("0.40")).setScale(3, RoundingMode.HALF_UP);
+        if (meter.getMaxDownMw() != null && meter.getMaxDownMw().compareTo(BigDecimal.ZERO) > 0)
+        {
+            BigDecimal byDown = maxBase.subtract(meter.getMaxDownMw()).max(BigDecimal.ZERO);
+            if (byDown.compareTo(minBase) > 0)
+            {
+                minBase = byDown.setScale(3, RoundingMode.HALF_UP);
+            }
         }
         List<VppFlexItem> items = new ArrayList<>(96);
         for (int i = 0; i < 96; i++)
         {
             double hour = i / 4.0;
-            // peak window 18:00-21:00 stronger down capability
-            BigDecimal factor = (hour >= 18 && hour < 21)
-                ? new BigDecimal("1.00")
-                : ((hour >= 9 && hour < 12) ? new BigDecimal("0.70") : new BigDecimal("0.35"));
+            // 晚高峰可压得更低（最小功率更小）；平段接近额定
+            BigDecimal maxFactor = (hour >= 18 && hour < 21)
+                ? new BigDecimal("0.95")
+                : ((hour >= 9 && hour < 12) ? new BigDecimal("0.90") : new BigDecimal("0.80"));
+            BigDecimal minFactor = (hour >= 18 && hour < 21)
+                ? new BigDecimal("0.55")
+                : ((hour >= 9 && hour < 12) ? new BigDecimal("0.70") : new BigDecimal("0.85"));
+            BigDecimal max = maxBase.multiply(maxFactor).setScale(3, RoundingMode.HALF_UP);
+            BigDecimal min = minBase.multiply(minFactor).min(max).setScale(3, RoundingMode.HALF_UP);
             VppFlexItem item = new VppFlexItem();
             item.setPointIndex(i);
-            item.setUpMw(up.multiply(factor).setScale(3, RoundingMode.HALF_UP));
-            item.setDownMw(down.multiply(factor).setScale(3, RoundingMode.HALF_UP));
+            item.setMaxMw(max);
+            item.setMinMw(min);
             items.add(item);
         }
         return items;
