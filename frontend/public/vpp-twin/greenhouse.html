@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>户号02 · 光储充一体化智慧温室农业基地</title>
+<link rel="stylesheet" href="./css/style.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "./lib/three.module.js",
+    "three/addons/controls/OrbitControls.js": "./lib/OrbitControls.js"
+  }
+}
+</script>
+</head>
+<body>
+
+<!-- 顶部：VPP 实时功率统计栏 -->
+<main class="site-app">
+  <div id="site-viewport" aria-label="智慧温室农业基地三维沙盘"></div>
+  <header class="site-topbar">
+    <div class="site-brand"><span class="site-brand-mark">⌁</span><div><strong id="site-title">光储充一体化智慧温室农业基地</strong><small id="site-subtitle">Virtual Power Plant · Smart Agriculture</small></div></div>
+    <div id="site-status" class="site-status running">基地运行中</div>
+    <div class="site-actions"><button id="site-pause" class="site-button">暂停仿真</button><button id="site-roam" class="site-button active">自动巡游中</button><button id="site-fault" class="site-button warning">演示故障</button></div>
+  </header>
+  <section class="site-metrics-panel"><div class="panel-kicker">基地实时数据 / LIVE DATA</div><div id="site-metrics" class="site-metrics"></div><div id="site-scene" class="site-scene-line"></div></section>
+  <aside class="site-detail-panel"><div class="panel-kicker">设备详情 / ASSET DETAIL</div><div id="site-detail"></div><button id="site-focus" class="site-focus-button">总览镜头</button></aside>
+  <div id="site-alarm" class="site-alarm"></div>
+  <footer class="site-footer"><span>左键旋转 · 右键平移 · 滚轮缩放 · 点击设备查看详情</span><span>农业生产轨 · 虚拟电厂调度轨</span></footer>
+</main>
+
+<script type="module" src="./js/site-main.js"></script>
+</body>
+</html>

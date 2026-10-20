@@ -1,0 +1,3 @@
+export function setupLighting(scene){ const hemi=new BABYLON.HemisphericLight('sky',new BABYLON.Vector3(0,1,0),scene); hemi.intensity=.48; hemi.diffuse=new BABYLON.Color3(.65,.75,1); const sun=new BABYLON.DirectionalLight('sun',new BABYLON.Vector3(-.55,-1,-.35),scene); sun.position=new BABYLON.Vector3(18,24,12); sun.intensity=2.2; const shadows=new BABYLON.ShadowGenerator(2048,sun); shadows.useBlurExponentialShadowMap=true; shadows.blurKernel=32; shadows.bias=.001; return {sun,shadows}; }
+export function cast(shadows,mesh,near=true){ if(near) shadows.addShadowCaster(mesh); mesh.receiveShadows=near; }
+

@@ -46,7 +46,7 @@ html, body {
   color: var(--red);
 }
 .lib-item { box-shadow: inset 0 1px 0 rgba(255,255,255,.025); }
-.lib-foot, .lib-cat, .stat-label, .detail-empty, .d-row .k, .d-section,
+.lib-cat, .stat-label, .detail-empty, .d-row .k, .d-section,
 .connection-help, .connection-empty, .range-val, #hintbar { color: var(--text-2); }
 .d-row { background: #102d48; border: 1px solid rgba(58,160,216,.12); }
 .d-row .v, .d-head .name { color: var(--text); }

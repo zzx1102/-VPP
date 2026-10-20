@@ -74,3 +74,5 @@ venv/
 # 本地打包产物 / 一次性脚本
 /frontend/dist.zip
 /backend/_fix_encoding.ps1
+/tmp/
+/out.txt

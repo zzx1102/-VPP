@@ -4,13 +4,18 @@
 // ============================================================
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { COMPONENT_DEFS, CATEGORIES, CAT_ICONS, createComponentModel, PORT_COLORS } from './components.js';
+import { COMPONENT_DEFS, CATEGORIES, CAT_ICONS, createComponentModel, makeLabel, PORT_COLORS } from './components.js';
+import { createStudioEnvironment } from './materials.js';
+import { createGround } from './ground.js';
+import { createWorkbench } from './workbench.js';
+import { createConnectionVisual, makeCurve as buildConnectionCurve, createPreviewLine } from './connections.js';
+import { createPostFX } from './postfx.js';
 
 // ---------------- 基础场景 ----------------
 const viewport = document.getElementById('viewport');
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x071b30);
-scene.fog = new THREE.Fog(0x071b30, 120, 250);
+scene.fog = new THREE.Fog(0x071b30, 34, 86);
 
 const camera = new THREE.PerspectiveCamera(46, viewport.clientWidth / viewport.clientHeight, 0.1, 200);
 camera.position.set(3, 16, 20);
@@ -20,7 +25,15 @@ renderer.setSize(viewport.clientWidth, viewport.clientHeight);
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+// 场景渲染进 HDR 目标，色调映射交给后期链，避免二次映射
+renderer.toneMapping = THREE.NoToneMapping;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
 viewport.appendChild(renderer.domElement);
+
+// 摄影棚环境贴图：金属件的高光与反射全部来自它
+const envTexture = createStudioEnvironment(renderer);
+scene.environment = envTexture;
+scene.environmentIntensity = 0.85;
 
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
@@ -53,75 +66,153 @@ renderer.domElement.addEventListener('wheel', event => {
 }, { capture: true, passive: false });
 
 function resetView() {
-  controls.reset();
-  controls.update();
+  flyTo(new THREE.Vector3(3, 16, 20), new THREE.Vector3(0, 0.35, 0));
 }
 function topView() {
-  controls.reset();
-  camera.position.set(0, 24, 0.1);
-  controls.update();
+  flyTo(new THREE.Vector3(0, 24, 0.1), new THREE.Vector3(0, 0, 0));
+}
+
+// ---------------- 相机缓动 ----------------
+// 视角切换不再是瞬移，而是 easeInOutCubic 插值到位，长距离飞过去也不晕。
+const cameraFlight = { active: false, t: 0, duration: 1.05, fromPos: new THREE.Vector3(), toPos: new THREE.Vector3(), fromTarget: new THREE.Vector3(), toTarget: new THREE.Vector3() };
+function flyTo(position, target, duration = 1.05) {
+  cameraFlight.fromPos.copy(camera.position);
+  cameraFlight.toPos.copy(position);
+  cameraFlight.fromTarget.copy(controls.target);
+  cameraFlight.toTarget.copy(target);
+  cameraFlight.t = 0;
+  cameraFlight.duration = duration;
+  cameraFlight.active = true;
+}
+const easeInOutCubic = x => x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+function updateCameraFlight(dt) {
+  if (!cameraFlight.active) return;
+  cameraFlight.t += dt / cameraFlight.duration;
+  const k = easeInOutCubic(Math.min(cameraFlight.t, 1));
+  camera.position.lerpVectors(cameraFlight.fromPos, cameraFlight.toPos, k);
+  controls.target.lerpVectors(cameraFlight.fromTarget, cameraFlight.toTarget, k);
+  if (cameraFlight.t >= 1) {
+    cameraFlight.active = false;
+    controls.update();
+    controls.saveState();
+  }
 }
 
 // 灯光
-scene.add(new THREE.AmbientLight(0xffffff, 0.75));
-const sun = new THREE.DirectionalLight(0xffffff, 1.2);
+scene.add(new THREE.AmbientLight(0xdcefff, 0.42));
+const sun = new THREE.DirectionalLight(0xfff4e2, 2.1);
 sun.position.set(8, 14, 6);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.bias = -0.0006;
+sun.shadow.normalBias = 0.02;
+sun.shadow.radius = 2.4;
 sun.shadow.camera.left = -15; sun.shadow.camera.right = 15;
 sun.shadow.camera.top = 15; sun.shadow.camera.bottom = -15;
 scene.add(sun);
 
-// 亚克力沙盘底板 + 网格
-const board = new THREE.Mesh(
-  new THREE.BoxGeometry(22, 0.3, 15),
-  new THREE.MeshStandardMaterial({ color: 0x13324c, roughness: 0.55, metalness: 0.12 })
-);
-board.position.y = -0.15;
-board.receiveShadow = true;
-scene.add(board);
+// 冷色补光 + 青色轮廓光，模拟摄影棚的两侧布光
+const fill = new THREE.DirectionalLight(0x8fd8ff, 0.75);
+fill.position.set(-11, 8, 5);
+scene.add(fill);
+const rimLight = new THREE.DirectionalLight(0x39f0d8, 0.95);
+rimLight.position.set(-3, 6, -13);
+scene.add(rimLight);
 
-// 三个功能区与底板齐平；网格只绘制在底板范围内。
-for (const zone of [
-  { x: -7.5, width: 6.6, color: 0x1c9bb5 },
-  { x: -1.1, width: 6.0, color: 0x2c79aa },
-  { x: 6.4, width: 8.0, color: 0x198c93 }
-]) {
-  const panel = new THREE.Mesh(
-    new THREE.PlaneGeometry(zone.width, 14.4),
-    new THREE.MeshBasicMaterial({ color: zone.color, transparent: true, opacity: 0.10, depthWrite: false })
-  );
-  panel.rotation.x = -Math.PI / 2;
-  panel.position.set(zone.x, 0.009, 0);
-  scene.add(panel);
-}
-const gridPoints = [];
-for (let x = -10; x <= 10; x += 1) {
-  gridPoints.push(new THREE.Vector3(x, 0.02, -7.2), new THREE.Vector3(x, 0.02, 7.2));
-}
-for (let z = -7; z <= 7; z += 1) {
-  gridPoints.push(new THREE.Vector3(-10.6, 0.02, z), new THREE.Vector3(10.6, 0.02, z));
-}
-const grid = new THREE.LineSegments(
-  new THREE.BufferGeometry().setFromPoints(gridPoints),
-  new THREE.LineBasicMaterial({ color: 0x3a789a, transparent: true, opacity: 0.42 })
-);
-scene.add(grid);
-const zoneBorders = new THREE.LineSegments(
-  new THREE.BufferGeometry().setFromPoints([
-    new THREE.Vector3(-4.2, 0.03, -7.2), new THREE.Vector3(-4.2, 0.03, 7.2),
-    new THREE.Vector3(2.0, 0.03, -7.2), new THREE.Vector3(2.0, 0.03, 7.2)
-  ]),
-  new THREE.LineBasicMaterial({ color: 0x4eb9dd, transparent: true, opacity: 0.62 })
-);
-scene.add(zoneBorders);
+// 地面：网格渐隐 + 区域色带 + 菲涅尔反射，全部在一张着色器里绘制
+const ground = createGround(renderer);
+scene.add(ground.group);
 
-const boardEdge = new THREE.Mesh(
-  new THREE.BoxGeometry(22.4, 0.34, 15.4),
-  new THREE.MeshStandardMaterial({ color: 0x285574, roughness: 0.55, metalness: 0.16 })
-);
-boardEdge.position.y = -0.18;
-scene.add(boardEdge);
+// 工作台环境：桌裙立柱、背板线槽、侧柜与台面仪器，衬托设备沙盘
+const workbench = createWorkbench();
+scene.add(workbench.group);
+
+function createGreenhouseEnvironment() {
+  const group = new THREE.Group();
+  group.name = 'greenhouse-environment';
+  const frameMaterial = new THREE.MeshStandardMaterial({ color: 0xc4d5d1, metalness: 0.56, roughness: 0.3 });
+  const roofMaterial = new THREE.MeshPhysicalMaterial({
+    color: 0xa5e7dc, roughness: 0.16, metalness: 0.05, transparent: true,
+    opacity: 0.18, side: THREE.DoubleSide, depthWrite: false, transmission: 0.24,
+  });
+  const soilMaterial = new THREE.MeshStandardMaterial({ color: 0x493e2d, roughness: 0.92 });
+  const bedMaterial = new THREE.MeshStandardMaterial({ color: 0x8a6b3b, roughness: 0.8 });
+  const leafMaterial = new THREE.MeshStandardMaterial({ color: 0x43a66b, roughness: 0.75 });
+  const zoneCenters = [-7.2, 0, 7.2];
+  const zoneNames = ['育苗区', '叶菜区', '果蔬区'];
+  zoneCenters.forEach((centerX, zoneIndex) => {
+    const halfWidth = 3.2;
+    const length = 12.6;
+    const halfLength = length / 2;
+    const roofPositions = [];
+    const roofIndices = [];
+    const nx = 20, nz = 12;
+    for (let ix = 0; ix <= nx; ix++) {
+      const x = -halfWidth + (2 * halfWidth * ix) / nx;
+      for (let iz = 0; iz <= nz; iz++) {
+        const z = -halfLength + (length * iz) / nz;
+        const curve = Math.sqrt(Math.max(0, 1 - (x / halfWidth) ** 2));
+        roofPositions.push(centerX + x, 0.32 + 3.05 * curve, z);
+        if (ix < nx && iz < nz) {
+          const a = ix * (nz + 1) + iz;
+          const b = a + nz + 1;
+          roofIndices.push(a, b, a + 1, b, b + 1, a + 1);
+        }
+      }
+    }
+    const roofGeometry = new THREE.BufferGeometry();
+    roofGeometry.setAttribute('position', new THREE.Float32BufferAttribute(roofPositions, 3));
+    roofGeometry.setIndex(roofIndices);
+    roofGeometry.computeVertexNormals();
+    group.add(new THREE.Mesh(roofGeometry, roofMaterial));
+    for (const z of [-halfLength, -halfLength / 3, halfLength / 3, halfLength]) {
+      const points = [];
+      for (let i = 0; i <= 32; i++) {
+        const x = -halfWidth + (2 * halfWidth * i) / 32;
+        points.push(new THREE.Vector3(centerX + x, 0.32 + 3.05 * Math.sqrt(Math.max(0, 1 - (x / halfWidth) ** 2)), z));
+      }
+      group.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), 48, 0.045, 6, false), frameMaterial));
+    }
+    for (const x of [-halfWidth, halfWidth]) {
+      const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 2.8, 10), frameMaterial);
+      rail.position.set(centerX + x, 1.68, 0);
+      group.add(rail);
+    }
+    for (const z of [-halfLength, halfLength]) {
+      const endFrame = new THREE.Mesh(new THREE.TorusGeometry(halfWidth, 0.045, 8, 32, Math.PI), frameMaterial);
+      endFrame.position.set(centerX, 0.34, z);
+      endFrame.rotation.z = Math.PI;
+      group.add(endFrame);
+    }
+
+    for (const bedX of [-1.55, 0, 1.55]) {
+      const bed = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.16, 10.4), bedMaterial);
+      bed.position.set(centerX + bedX, 0.16, 0);
+      group.add(bed);
+      const soil = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.08, 10.15), soilMaterial);
+      soil.position.set(centerX + bedX, 0.27, 0);
+      group.add(soil);
+      for (let z = -4.5; z <= 4.5; z += 0.9) {
+        const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.035, 0.24, 7), leafMaterial);
+        stem.position.set(centerX + bedX, 0.44, z);
+        group.add(stem);
+        const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6), leafMaterial);
+        leaf.scale.set(1.1, 0.55, 0.8);
+        leaf.position.set(centerX + bedX, 0.55, z);
+        group.add(leaf);
+      }
+    }
+    const label = makeLabel(zoneNames[zoneIndex]);
+    label.position.set(centerX, 3.58, -5.5);
+    label.scale.set(2.3, 0.58, 1);
+    group.add(label);
+  });
+  return group;
+}
+
+const greenhouseEnvironment = createGreenhouseEnvironment();
+greenhouseEnvironment.visible = false;
+scene.add(greenhouseEnvironment);
 
 // ---------------- 状态 ----------------
 let components = [];   // { id, defId, def, group, ports, anim, state:{on,level}, power }
@@ -139,6 +230,35 @@ let connecting = null; // { comp, port, previewLine, hoverPort }
 
 const connectionHint = document.getElementById('connection-hint');
 const connectionHintText = document.getElementById('connection-hint-text');
+const accountSelect = document.getElementById('btn-account');
+const ACCOUNTS = [
+  { id: 'esp32', label: '户号 01 · ESP 单片机沙盘', title: 'ESP 单片机沙盘' },
+  { id: 'greenhouse', label: '户号 02 · 大棚沙盘', title: '大棚沙盘' },
+];
+let activeAccountId = localStorage.getItem('vpp-twin-account') || 'esp32';
+if (!ACCOUNTS.some(item => item.id === activeAccountId)) activeAccountId = 'esp32';
+
+function isGreenhouseDef(defId) {
+  return String(defId || '').startsWith('gh');
+}
+
+function activeAccount() {
+  return ACCOUNTS.find(item => item.id === activeAccountId) || ACCOUNTS[0];
+}
+
+function sceneStorageKey(accountId = activeAccountId) {
+  return `vpp-twin-scene:${accountId}`;
+}
+
+function setupAccountSelect() {
+  if (!accountSelect) return;
+  accountSelect.innerHTML = ACCOUNTS.map(item =>
+    `<option value="${item.id}">${item.label}</option>`
+  ).join('');
+  accountSelect.value = activeAccountId;
+  accountSelect.onchange = event => switchAccount(event.target.value);
+}
+
 function setConnectionHint(message, visible = true) {
   if (!connectionHint) return;
   connectionHint.classList.toggle('visible', visible);
@@ -158,30 +278,46 @@ function setPortEmphasis(port, active) {
 
 // ---------------- 组件库 UI ----------------
 const libList = document.getElementById('lib-list');
-for (const cat of CATEGORIES) {
-  const catEl = document.createElement('div');
-  catEl.className = 'lib-cat';
-  catEl.textContent = `${CAT_ICONS[cat]} ${cat}`;
-  libList.appendChild(catEl);
-  for (const [id, def] of Object.entries(COMPONENT_DEFS)) {
-    if (def.cat !== cat) continue;
-    const item = document.createElement('div');
-    item.className = 'lib-item';
-    item.innerHTML = `<span class="icon">${def.icon}</span><span class="name">${def.name}</span>`;
-    item.title = def.desc;
-    item.onclick = () => addComponent(id);
-    libList.appendChild(item);
+function renderLibrary() {
+  if (!libList) return;
+  libList.innerHTML = '';
+  const greenhouse = activeAccountId === 'greenhouse';
+  for (const cat of CATEGORIES) {
+    const entries = Object.entries(COMPONENT_DEFS).filter(([id, def]) => {
+      if (def.cat !== cat) return false;
+      return isGreenhouseDef(id) === greenhouse;
+    });
+    if (!entries.length) continue;
+    const catEl = document.createElement('div');
+    catEl.className = 'lib-cat';
+    catEl.textContent = `${CAT_ICONS[cat]} ${cat}`;
+    libList.appendChild(catEl);
+    for (const [id, def] of entries) {
+      const item = document.createElement('div');
+      item.className = 'lib-item';
+      item.innerHTML = `<span class="icon">${def.icon}</span><span class="name">${def.name}</span>`;
+      item.title = def.desc;
+      item.onclick = () => addComponent(id);
+      libList.appendChild(item);
+    }
   }
 }
 
 // ---------------- 组件增删 ----------------
-function addComponent(defId, pos, state, customName, silent) {
+function addComponent(defId, pos, state, customName, silent, zone) {
   const { group, def, ports, anim, label } = createComponentModel(defId, customName);
   group.scale.setScalar(1.25);
+  const defaultOn = def.electric.kind === 'source' || def.electric.kind === 'sensor' || def.electric.kind === 'ctrl';
   const comp = {
     id: nextId++,
     defId, def, group, ports, anim, label,
-    state: state || { on: def.electric.kind === 'source', level: 0.8, soc: def.electric.kind === 'storage' ? 50 : undefined },
+    zone,
+    state: state || {
+      on: defaultOn,
+      level: 0.8,
+      mode: def.electric.modes ? 'auto' : undefined,
+      soc: def.electric.kind === 'storage' ? 50 : undefined,
+    },
     power: 0
   };
   group.position.copy(pos || new THREE.Vector3((Math.random() - 0.5) * 6, 0, (Math.random() - 0.5) * 4));
@@ -238,21 +374,14 @@ function addConnection(compA, portA, compB, portB) {
     [compA, compB] = [compB, compA];
     [portA, portB] = [portB, portA];
   }
-  const line = new THREE.Line(
-    new THREE.BufferGeometry(),
-    new THREE.LineBasicMaterial({ color: portA.userData.portType === 'data' ? 0x2563eb : 0xdc2626, linewidth: 2 })
-  );
-  scene.add(line);
-  // 能量流粒子（电力线才有）
-  const dots = [];
-  if (portA.userData.portType !== 'data' && portB.userData.portType !== 'data') {
-    for (let i = 0; i < 3; i++) {
-      const d = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 8), new THREE.MeshBasicMaterial({ color: 0xffb300 }));
-      scene.add(d);
-      dots.push({ mesh: d, t: i / 3 });
-    }
-  }
-  const conn = { a: { comp: compA, port: portA }, b: { comp: compB, port: portB }, line, dots };
+  const isData = portA.userData.portType === 'data' || portB.userData.portType === 'data';
+  // 数据线细而偏蓝，电力线粗而带暖色光点，视觉上一眼能分开
+  const conn = {
+    a: { comp: compA, port: portA },
+    b: { comp: compB, port: portB },
+    visual: null,
+    isData
+  };
   updateConnectionGeometry(conn);
   connections.push(conn);
   if (selected === compA || selected === compB) renderDetail();
@@ -260,32 +389,40 @@ function addConnection(compA, portA, compB, portB) {
   return conn;
 }
 function removeConnection(conn) {
-  scene.remove(conn.line);
-  conn.line.geometry.dispose();
-  conn.line.material.dispose();
-  conn.dots.forEach(d => {
-    scene.remove(d.mesh);
-    d.mesh.geometry.dispose();
-    d.mesh.material.dispose();
-  });
+  if (conn.visual) {
+    scene.remove(conn.visual.group);
+    conn.visual.dispose();
+  }
   connections = connections.filter(c => c !== conn);
   if (selected) renderDetail();
 }
 function updateConnectionGeometry(conn) {
   const pa = portWorldPos(conn.a.comp, conn.a.port);
   const pb = portWorldPos(conn.b.comp, conn.b.port);
-  // 贝塞尔弧线，更有"线缆"感
-  const mid = pa.clone().add(pb).multiplyScalar(0.5);
-  mid.y = Math.max(pa.y, pb.y) + pa.distanceTo(pb) * 0.18 + 0.15;
-  const curve = new THREE.QuadraticBezierCurve3(pa, mid, pb);
+  // 端点没动就跳过，避免拖拽时每帧重建管体几何
+  if (conn.lastA && conn.lastA.distanceTo(pa) < 0.004 && conn.lastB.distanceTo(pb) < 0.004) return;
+  conn.lastA = pa.clone();
+  conn.lastB = pb.clone();
+  const curve = makeConnectionCurve(pa, pb);
   conn.curve = curve;
-  conn.line.geometry.setFromPoints(curve.getPoints(20));
+  const wasActive = conn.activeValue || 0;
+  // 端点移动后重建管体（曲线变了，几何必须跟着变），保留当前激活度
+  if (conn.visual) {
+    scene.remove(conn.visual.group);
+    conn.visual.dispose();
+  }
+  conn.visual = createConnectionVisual(curve, {
+    color: conn.isData ? 0x2f7fe0 : 0xe0483a,
+    flow: !conn.isData,
+    baseRadius: conn.isData ? 0.028 : 0.05
+  });
+  scene.add(conn.visual.group);
+  conn.activeValue = wasActive;
+  conn.visual.setActive(wasActive);
 }
 
 function makeConnectionCurve(start, end) {
-  const mid = start.clone().add(end).multiplyScalar(0.5);
-  mid.y = Math.max(start.y, end.y) + start.distanceTo(end) * 0.18 + 0.15;
-  return new THREE.QuadraticBezierCurve3(start, mid, end);
+  return buildConnectionCurve(start, end);
 }
 
 function updatePreviewConnection(endPoint) {
@@ -294,22 +431,20 @@ function updatePreviewConnection(endPoint) {
   const end = endPoint.clone();
   // 将预览线抬到接口高度，避免落入底板网格中。
   end.y = Math.max(end.y, start.y);
-  connecting.previewLine.geometry.setFromPoints(makeConnectionCurve(start, end).getPoints(20));
-  connecting.previewLine.computeLineDistances();
+  if (connecting.previewLine) {
+    scene.remove(connecting.previewLine);
+    connecting.previewLine.geometry.dispose();
+    connecting.previewLine.material.dispose();
+  }
+  const preview = createPreviewLine(start, end);
+  preview.line.material.color.setHex(PORT_COLORS[connecting.port.userData.portType] || 0x64748b);
+  scene.add(preview.line);
+  connecting.previewLine = preview.line;
 }
 
 function beginPortConnection(comp, port) {
   if (connecting) cancelPortConnection();
-  const material = new THREE.LineDashedMaterial({
-    color: PORT_COLORS[port.userData.portType] || 0x64748b,
-    dashSize: 0.16,
-    gapSize: 0.1,
-    transparent: true,
-    opacity: 0.85
-  });
-  const previewLine = new THREE.Line(new THREE.BufferGeometry(), material);
-  scene.add(previewLine);
-  connecting = { comp, port, previewLine, hoverPort: null };
+  connecting = { comp, port, previewLine: null, hoverPort: null };
   setPortEmphasis(port, true);
   viewport.classList.add('is-connecting');
   setConnectionHint('拖到兼容接口后松开 · Esc 取消', true);
@@ -320,9 +455,11 @@ function cancelPortConnection(message) {
   if (!connecting) return;
   setPortEmphasis(connecting.port, false);
   setPortEmphasis(connecting.hoverPort, false);
-  scene.remove(connecting.previewLine);
-  connecting.previewLine.geometry.dispose();
-  connecting.previewLine.material.dispose();
+  if (connecting.previewLine) {
+    scene.remove(connecting.previewLine);
+    connecting.previewLine.geometry.dispose();
+    connecting.previewLine.material.dispose();
+  }
   connecting = null;
   viewport.classList.remove('is-connecting');
   setConnectionHint('', false);
@@ -455,6 +592,7 @@ renderer.domElement.addEventListener('pointerup', e => {
     if (moved) trySnap(dragging);
     dragging = null;
     controls.enabled = true;
+    markInteraction();
   }
   downPos = null;
 });
@@ -511,14 +649,19 @@ function renderDetail() {
   const c = selected;
   const e = c.def.electric;
   const connCount = connections.filter(x => x.a.comp === c || x.b.comp === c).length;
+  const zoneText = c.zone ? ` · ${c.zone}` : '';
   let html = `
     <div class="d-head"><span class="icon">${c.def.icon}</span>
-      <div><div class="name">${c.def.name}</div><div class="cat">${CAT_ICONS[c.def.cat]} ${c.def.cat} · #${c.id}</div></div>
+      <div><div class="name">${c.def.name}</div><div class="cat">${CAT_ICONS[c.def.cat]} ${c.def.cat}${zoneText} · #${c.id}</div></div>
     </div>
     <div class="d-row"><span class="k">实时功率</span><span class="v" id="d-power">${c.power.toFixed(1)} W</span></div>
     <div class="d-row"><span class="k">工作电压</span><span class="v">5.0 V</span></div>
     <div class="d-row"><span class="k">电流</span><span class="v" id="d-current">${(c.power / 5).toFixed(2)} A</span></div>
     <div class="d-row"><span class="k">连接数</span><span class="v">${connCount}</span></div>`;
+
+  if (e.kind === 'sensor' && e.reading) {
+    html += `<div class="d-row"><span class="k">实时读数</span><span class="v">${e.reading}</span></div>`;
+  }
 
   const relatedConnections = connections.filter(x => x.a.comp === c || x.b.comp === c);
   html += `<div class="d-section">🔗 设备连线</div>
@@ -535,8 +678,9 @@ function renderDetail() {
   // 控制区
   if (e.kind === 'load') {
     html += `<div class="d-section">🎮 调度控制</div>
+      ${e.modes ? `<div class="switch-row"><span>控制模式</span><select class="mode-select" id="d-mode"><option value="auto" ${c.state.mode === 'auto' ? 'selected' : ''}>自动</option><option value="manual" ${c.state.mode !== 'auto' ? 'selected' : ''}>手动</option></select></div>` : ''}
       <div class="switch-row"><span>投切状态</span>
-        <label class="switch"><input type="checkbox" id="d-on" ${c.state.on ? 'checked' : ''}><span class="slider"></span></label>
+        <label class="switch"><input type="checkbox" id="d-on" ${c.state.on ? 'checked' : ''} ${e.modes && c.state.mode === 'auto' ? 'disabled' : ''}><span class="slider"></span></label>
       </div>`;
     if (e.pwm) {
       html += `<div class="switch-row"><span>PWM 功率调节</span></div>
@@ -583,6 +727,11 @@ function renderDetail() {
 
   const onEl = document.getElementById('d-on');
   if (onEl) onEl.onchange = ev => { c.state.on = ev.target.checked; };
+  const modeEl = document.getElementById('d-mode');
+  if (modeEl) modeEl.onchange = ev => {
+    c.state.mode = ev.target.value;
+    renderDetail();
+  };
   const lvEl = document.getElementById('d-level');
   if (lvEl) lvEl.oninput = ev => {
     c.state.level = ev.target.value / 100;
@@ -611,6 +760,7 @@ function refreshDetailNumbers() {
 function simulate(dt) {
   let gen = 0, load = 0;
   let batt = null;
+  const seconds = performance.now() / 1000;
 
   for (const c of components) {
     const e = c.def.electric;
@@ -619,8 +769,21 @@ function simulate(dt) {
       c.power = c.state.on ? e.maxPower * c.state.level * noise : 0;
       gen += c.power;
     } else if (e.kind === 'load') {
+      if (e.modes && c.state.mode === 'auto') {
+        const cycle = (seconds + c.id * 0.7) % 12;
+        if (c.defId === 'ghFan') c.state.on = cycle < 8;
+        else if (c.defId === 'ghValve') c.state.on = cycle > 7.5 && cycle < 10.5;
+        else if (c.defId === 'ghLightBar') c.state.on = cycle < 6;
+        else if (c.defId === 'ghHeater') c.state.on = cycle > 8.5;
+        else if (c.defId === 'ghShade') c.state.on = cycle > 5;
+        else if (c.defId === 'ghMist') c.state.on = cycle > 4 && cycle < 7;
+        else if (c.defId === 'ghPump') c.state.on = cycle > 7.5 && cycle < 10.5;
+      }
       const ratio = e.pwm ? c.state.level : 1;
       c.power = c.state.on ? e.maxPower * ratio * noise : 0;
+      load += c.power;
+    } else if (e.kind === 'sensor') {
+      c.power = e.power || 0;
       load += c.power;
     } else if (e.kind === 'ctrl') {
       c.power = e.power;
@@ -661,12 +824,13 @@ function simulate(dt) {
 }
 
 // ---------------- 保存 / 加载 ----------------
-function saveScene(silent = false) {
+function saveScene(silent = false, storageKey = sceneStorageKey()) {
   const data = {
     layoutVersion: 2,
     nextId,
     components: components.map(c => ({
       id: c.id, defId: c.defId, name: c.defId === 'custom' ? c.def.name : undefined,
+      zone: c.zone,
       pos: c.group.position.toArray(), state: c.state
     })),
     connections: connections.map(c => ({
@@ -674,17 +838,18 @@ function saveScene(silent = false) {
       bId: c.b.comp.id, bPort: c.b.comp.ports.indexOf(c.b.port)
     }))
   };
-  localStorage.setItem('vpp-twin-scene', JSON.stringify(data));
+  localStorage.setItem(storageKey, JSON.stringify(data));
+  if (activeAccountId === 'esp32') localStorage.setItem('vpp-twin-scene', JSON.stringify(data));
   if (!silent) toast('💾 场景已保存到本地');
 }
-function loadScene() {
-  const raw = localStorage.getItem('vpp-twin-scene');
+function loadScene(storageKey = sceneStorageKey()) {
+  const raw = localStorage.getItem(storageKey) || (activeAccountId === 'esp32' ? localStorage.getItem('vpp-twin-scene') : null);
   if (!raw) return false;
   try {
     const data = JSON.parse(raw);
     const map = {};
     for (const cd of data.components) {
-      const comp = addComponent(cd.defId, new THREE.Vector3(...cd.pos), cd.state, cd.name, true);
+      const comp = addComponent(cd.defId, new THREE.Vector3(...cd.pos), cd.state, cd.name, true, cd.zone);
       comp.id = cd.id;
       map[cd.id] = comp;
     }
@@ -778,13 +943,90 @@ function buildDefaultScene() {
   toast('👋 已加载演示场景，从彩色接口拖出连线即可连接设备！');
 }
 
+function clearScene(silent = true) {
+  [...components].forEach(comp => removeComponent(comp));
+  components = [];
+  connections = [];
+  selected = null;
+  nextId = 1;
+  if (silent) detailBody.innerHTML = '<div class="detail-empty">点击场景中的组件<br>查看实时数据与控制项</div>';
+}
+
+function buildGreenhouseScene() {
+  const zones = [
+    { name: '育苗区', x: -7.2 },
+    { name: '叶菜区', x: 0 },
+    { name: '果蔬区', x: 7.2 },
+  ];
+  const zoneDevices = [
+    ['ghTemp', -1.9, -4.0], ['ghLight', 0, -4.0], ['ghSoil', 1.9, -4.0],
+    ['ghCo2', -1.9, -1.4], ['ghFan', 0, 2.2], ['ghValve', 1.9, 2.2],
+    ['ghLightBar', -1.9, 4.4], ['ghHeater', 0, 4.4], ['ghShade', 1.9, 4.4],
+    ['ghMist', 0, 5.75], ['ghCamera', -2.3, 0.8],
+  ];
+  zones.forEach(zone => zoneDevices.forEach(([defId, dx, z]) => {
+    addComponent(defId, new THREE.Vector3(zone.x + dx, 0, z), null, null, true, zone.name);
+  }));
+  const publicDevices = [
+    ['ghPV', new THREE.Vector3(-9.2, 0, -5.7)],
+    ['ghBattery', new THREE.Vector3(-6.3, 0, -5.7)],
+    ['ghInverter', new THREE.Vector3(-3.4, 0, -5.7)],
+    ['ghTank', new THREE.Vector3(3.4, 0, -5.7)],
+    ['ghPump', new THREE.Vector3(5.2, 0, -5.7)],
+    ['ghMeter', new THREE.Vector3(7.0, 0, -5.7)],
+    ['ghPanel', new THREE.Vector3(8.8, 0, -5.7)],
+  ];
+  publicDevices.forEach(([defId, pos]) => addComponent(defId, pos, null, null, true, '公共能源区'));
+  const pv = components.find(c => c.defId === 'ghPV');
+  const battery = components.find(c => c.defId === 'ghBattery');
+  const inverter = components.find(c => c.defId === 'ghInverter');
+  const panel = components.find(c => c.defId === 'ghPanel');
+  if (pv && inverter) addConnection(pv, pv.ports[0], inverter, inverter.ports[0]);
+  if (inverter && battery) addConnection(inverter, inverter.ports[1], battery, battery.ports[1]);
+  if (battery && panel) addConnection(battery, battery.ports[0], panel, panel.ports[0]);
+  selectComponent(null);
+  resetView();
+  toast('🌱 已加载大棚沙盘：3 个种植区与公共能源设备');
+}
+
+function updateAccountPresentation() {
+  const greenhouse = activeAccountId === 'greenhouse';
+  greenhouseEnvironment.visible = greenhouse;
+  workbench.group.visible = !greenhouse;
+  renderLibrary();
+  document.title = `${activeAccount().title} · 虚拟电厂数字孪生`;
+  const logo = document.querySelector('.logo');
+  if (logo) logo.textContent = greenhouse ? '🌱 虚拟电厂 · 大棚数字孪生沙盘' : '⚡ 虚拟电厂 · 硬件数字孪生沙盘';
+  const legend = document.querySelector('.stage-legend');
+  if (legend) legend.innerHTML = greenhouse
+    ? '<span>● 种植区设备</span><span>● 公共能源</span><span>● 自动控制</span>'
+    : '<span>● 发电侧</span><span>● 网关与储能</span><span>● 终端负荷</span>';
+}
+
+function switchAccount(nextId) {
+  if (!ACCOUNTS.some(item => item.id === nextId) || nextId === activeAccountId) return;
+  saveScene(true);
+  activeAccountId = nextId;
+  localStorage.setItem('vpp-twin-account', activeAccountId);
+  clearScene();
+  updateAccountPresentation();
+  if (!loadScene()) {
+    if (activeAccountId === 'greenhouse') buildGreenhouseScene();
+    else buildDefaultScene();
+    saveScene(true);
+  }
+  if (accountSelect) accountSelect.value = activeAccountId;
+}
+
 // ---------------- 顶栏按钮 & AI 弹窗 ----------------
+setupAccountSelect();
+updateAccountPresentation();
 document.getElementById('btn-view-home').onclick = resetView;
 document.getElementById('btn-view-top').onclick = topView;
 document.getElementById('btn-layout').onclick = () => {
-  const old = localStorage.getItem('vpp-twin-scene');
+  const old = localStorage.getItem(sceneStorageKey());
   if (old) {
-    try { localStorage.setItem('vpp-twin-scene-before-layout-v2', old); } catch {}
+    try { localStorage.setItem(`${sceneStorageKey()}-before-layout-v2`, old); } catch {}
   }
   arrangeScene();
   saveScene(true);
@@ -793,7 +1035,8 @@ document.getElementById('btn-layout').onclick = () => {
 document.getElementById('btn-save').onclick = () => saveScene();
 document.getElementById('btn-clear').onclick = () => {
   [...components].forEach(removeComponent);
-  localStorage.removeItem('vpp-twin-scene');
+  localStorage.removeItem(sceneStorageKey());
+  if (activeAccountId === 'esp32') localStorage.removeItem('vpp-twin-scene');
   toast('🗑 场景已清空');
 };
 
@@ -822,6 +1065,37 @@ function toast(msg) {
 // ---------------- 主循环 ----------------
 const clock = new THREE.Clock();
 let simAcc = 0;
+const postFX = createPostFX(renderer, scene, camera);
+
+// 闲置环绕：停手 4 秒后相机开始极慢环绕，一动就立刻接管。
+const IDLE_DELAY = 4;
+let idleTimer = 0;
+let orbiting = false;
+function markInteraction() {
+  idleTimer = 0;
+  orbiting = false;
+  cameraFlight.active = false;
+}
+['pointerdown', 'wheel', 'keydown'].forEach(type => {
+  renderer.domElement.addEventListener(type, markInteraction, { passive: true });
+  window.addEventListener(type, markInteraction, { passive: true });
+});
+
+function updateIdleOrbit(dt) {
+  idleTimer += dt;
+  if (idleTimer < IDLE_DELAY || dragging || connecting || cameraFlight.active) return;
+  if (!orbiting) {
+    orbiting = true;
+    // 以当前相机位置为中心，保持距离与高度缓慢公转
+    orbitState.center = controls.target.clone();
+    orbitState.offset = camera.position.clone().sub(orbitState.center);
+  }
+  // 每帧只推进一小步，绕 Y 轴公转，半径与高度保持不变
+  orbitState.offset.applyAxisAngle(ORBIT_AXIS, dt * 0.035);
+  camera.position.copy(orbitState.center).add(orbitState.offset);
+}
+const orbitState = { center: new THREE.Vector3(), offset: new THREE.Vector3(), angle: 0 };
+const ORBIT_AXIS = new THREE.Vector3(0, 1, 0);
 
 function animate() {
   requestAnimationFrame(animate);
@@ -831,26 +1105,29 @@ function animate() {
   for (const c of components) {
     if (c.anim) c.anim(dt, c.state.on, c.state.level);
   }
-  // 能量流粒子
+  // 连接线：负载越接近额定值，管体越粗越亮，光点跑得越快
   for (const conn of connections) {
-    if (!conn.dots.length || !conn.curve) continue;
+    if (!conn.visual) continue;
     const consumer = conn.a.port.userData.portType === 'power-in' ? conn.a.comp : conn.b.comp;
-    const active = consumer.state.on && consumer.power > 0.05;
-    for (const d of conn.dots) {
-      d.mesh.visible = active;
-      if (active) {
-        d.t = (d.t + dt * 0.35) % 1;
-        d.mesh.position.copy(conn.curve.getPoint(d.t));
-      }
-    }
+    const maxPower = consumer.def.electric.maxPower || consumer.def.electric.power || 1;
+    const active = conn.isData
+      ? 0.55
+      : Math.max(0.08, Math.min(1, consumer.power / maxPower));
+    conn.activeValue = active;
+    conn.visual.setActive(active);
+    conn.visual.update(dt, active);
   }
 
   // 功率模拟（每 0.5s 一次）
   simAcc += dt;
   if (simAcc > 0.5) { simulate(simAcc); simAcc = 0; }
 
+  ground.update(dt, camera);
+  workbench.update(dt);
+  updateCameraFlight(dt);
+  updateIdleOrbit(dt);
   controls.update();
-  renderer.render(scene, camera);
+  postFX.render();
 }
 
 // ---------------- 启动 ----------------
@@ -860,9 +1137,15 @@ function resizeViewport() {
   camera.aspect = width / height;
   camera.updateProjectionMatrix();
   renderer.setSize(width, height);
+  postFX.setSize(width, height, Math.min(devicePixelRatio, 2));
 }
 window.addEventListener('resize', resizeViewport);
 new ResizeObserver(resizeViewport).observe(viewport);
 
-if (!loadScene()) buildDefaultScene();
+resizeViewport();
+if (!loadScene()) {
+  if (activeAccountId === 'greenhouse') buildGreenhouseScene();
+  else buildDefaultScene();
+  saveScene(true);
+}
 animate();

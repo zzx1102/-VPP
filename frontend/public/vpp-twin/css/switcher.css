@@ -1,0 +1,74 @@
+:root {
+  color-scheme: dark;
+  --switcher-border: rgba(255, 255, 255, .2);
+  --switcher-panel: rgba(16, 22, 30, .94);
+  --switcher-text: #f8fafc;
+  --switcher-muted: #aeb9c7;
+  --switcher-accent: #f59e0b;
+}
+
+* { box-sizing: border-box; }
+
+html, body, .account-shell, #scene-frame {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+}
+
+html, body {
+  overflow: hidden;
+  background: #10151c;
+  font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+}
+
+.account-shell { position: relative; }
+
+#scene-frame {
+  display: block;
+  border: 0;
+  background: #10151c;
+}
+
+.account-switcher {
+  position: fixed;
+  z-index: 20;
+  top: 12px;
+  right: 14px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 42px;
+  padding: 7px 9px 7px 12px;
+  border: 1px solid var(--switcher-border);
+  border-radius: 8px;
+  background: var(--switcher-panel);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .28);
+  color: var(--switcher-text);
+  backdrop-filter: blur(10px);
+}
+
+.account-switcher label {
+  color: var(--switcher-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.account-switcher select {
+  min-width: 205px;
+  border: 1px solid rgba(255, 255, 255, .25);
+  border-radius: 5px;
+  padding: 6px 28px 6px 9px;
+  background: #202a35;
+  color: var(--switcher-text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  outline: none;
+}
+
+.account-switcher select:focus { border-color: var(--switcher-accent); }
+
+@media (max-width: 640px) {
+  .account-switcher { top: 8px; right: 8px; left: 8px; justify-content: space-between; }
+  .account-switcher select { min-width: 0; flex: 1; }
+}

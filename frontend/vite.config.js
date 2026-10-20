@@ -52,6 +52,12 @@ export default defineConfig(({ mode, command }) => {
           changeOrigin: true,
           rewrite: (p) => p.replace(/^\/dev-api/, '')
         },
+        // 兼容生产包前缀，避免本地误用 /prod-api 时打到前端自己
+        '/prod-api': {
+          target: baseUrl,
+          changeOrigin: true,
+          rewrite: (p) => p.replace(/^\/prod-api/, '')
+        },
          // springdoc proxy
          '^/v3/api-docs/(.*)': {
           target: baseUrl,
