@@ -39,6 +39,12 @@
 
       select.addEventListener('change', event => selectAccount(event.target.value));
       selectAccount(active);
+
+      window.addEventListener('message', event => {
+        if (event.data?.type !== 'vpp-config') return;
+        const child = frame.contentWindow;
+        if (child) child.postMessage(event.data, '*');
+      });
     })();
   </script>
 </body>

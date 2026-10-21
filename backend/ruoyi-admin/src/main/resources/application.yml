@@ -153,6 +153,15 @@ vpp:
   gateway:
     # ESP32/网关 HTTP 上报专用令牌；生产环境从环境变量注入，不写入仓库。
     ingest-token: ${VPP_GATEWAY_INGEST_TOKEN:}
+  mqtt:
+    # 平台下发 MQTT 指令（与 EMQX 同机部署时用 127.0.0.1:1883）
+    enabled: ${VPP_MQTT_ENABLED:true}
+    broker: ${VPP_MQTT_BROKER:103.236.91.136}
+    port: ${VPP_MQTT_PORT:34743}
+    username: ${VPP_MQTT_USERNAME:}
+    password: ${VPP_MQTT_PASSWORD:}
+    cmd-topic: ${VPP_MQTT_CMD_TOPIC:vpp/cmd}
+    connect-timeout-sec: 10
   deepseek:
     enabled: ${VPP_DEEPSEEK_ENABLED:false}
     api-key: ${VPP_DEEPSEEK_API_KEY:}

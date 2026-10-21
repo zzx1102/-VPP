@@ -464,12 +464,30 @@ function buildRgbLed() {
     return lamp
   })
   for (let i = 0; i < 4; i++) g.add(box(0.025, 0.12, 0.025, 0xd4b264, -0.18 + i * 0.12, 0.12, 0.16, METAL))
-  const anim = (dt, on, level = 0.8) => {
-    if (!on) {
+  const anim = (dt, on, level = 0.8, liveColor = null) => {
+    if (!on || liveColor === 'off') {
       lamps.forEach(l => { l.material.emissiveIntensity = 0 })
       return
     }
-    // level 低→绿、中→黄(红+绿)、高→红，便于演示运行状态
+    if (liveColor === 'red') {
+      lamps[0].material.emissiveIntensity = 1.5
+      lamps[1].material.emissiveIntensity = 0.12
+      lamps[2].material.emissiveIntensity = 0.08
+      return
+    }
+    if (liveColor === 'yellow') {
+      lamps[0].material.emissiveIntensity = 1.2
+      lamps[1].material.emissiveIntensity = 1.1
+      lamps[2].material.emissiveIntensity = 0.08
+      return
+    }
+    if (liveColor === 'green') {
+      lamps[0].material.emissiveIntensity = 0.12
+      lamps[1].material.emissiveIntensity = 1.45
+      lamps[2].material.emissiveIntensity = 0.08
+      return
+    }
+    // level 低→绿、中→黄(红+绿)、高→红，便于本地仿真演示
     const gI = level < 0.55 ? 1.4 : level < 0.75 ? 0.9 : 0.15
     const rI = level < 0.45 ? 0.15 : level < 0.75 ? 0.9 : 1.5
     const bI = level > 0.35 && level < 0.65 ? 0.35 : 0.1

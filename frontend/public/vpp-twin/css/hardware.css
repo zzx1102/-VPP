@@ -133,6 +133,24 @@ input[type="range"] { width: 100%; accent-color: var(--blue); }
 .d-actions { margin-top: 16px; display: flex; gap: 8px; }
 .d-actions .btn { flex: 1; }
 
+.live-rgb-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.live-rgb-btn { width: 100%; }
+.live-rgb-red:hover { border-color: var(--red); color: var(--red); background: #fef2f2; }
+.live-rgb-yellow:hover { border-color: var(--orange); color: var(--orange); background: #fff7ed; }
+.live-rgb-green:hover { border-color: var(--green); color: var(--green); background: #f0fdf4; }
+.live-dispatch-status {
+  font-size: 12px;
+  color: var(--text-2);
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: #f7f9fc;
+}
+
 .soc-bar { height: 10px; background: #e5eaf2; border-radius: 6px; overflow: hidden; margin-top: 4px; }
 .soc-fill { height: 100%; background: var(--green); transition: width .5s; }
 

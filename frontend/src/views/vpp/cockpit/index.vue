@@ -200,7 +200,7 @@
                     :class="{ on: activeSite === s.name }"
                     @click="selectSite(s.name, true)"
                   >
-                    <i class="sc-type-badge">{{ s.short }}</i>
+                    <i class="sc-type-badge" :style="typeBadgeStyle(s.tag)">{{ s.short }}</i>
                     <b>{{ s.name }}</b>
                     <span>{{ s.subLabel }}</span>
                     <em>{{ (s.aggMw || 0).toFixed(2) }} MW</em>
@@ -455,6 +455,25 @@ const mapLegendItems = Object.keys(clusterTypeColors).map(tag => ({
   label: typeMeta[tag]?.label || tag,
   color: clusterTypeColors[tag]
 }))
+
+function hexAlpha(hex, alpha) {
+  const h = String(hex || '').replace('#', '')
+  if (h.length < 6) return `rgba(30, 200, 255, ${alpha})`
+  const r = parseInt(h.slice(0, 2), 16)
+  const g = parseInt(h.slice(2, 4), 16)
+  const b = parseInt(h.slice(4, 6), 16)
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`
+}
+
+function typeBadgeStyle(tag) {
+  const color = clusterTypeColors[tag] || clusterTypeColors.LOAD
+  return {
+    background: hexAlpha(color, 0.14),
+    borderColor: hexAlpha(color, 0.42),
+    color,
+    boxShadow: `0 0 8px ${hexAlpha(color, 0.28)}`
+  }
+}
 
 function dominantClusterTag(sites) {
   const counts = {}
@@ -2545,9 +2564,7 @@ onBeforeUnmount(() => {
   width: 24px;
   height: 24px;
   border-radius: 7px;
-  background: rgba(30, 200, 255, 0.14);
-  border: 1px solid rgba(48, 220, 255, 0.28);
-  color: #b8ecff;
+  border: 1px solid transparent;
   font-size: 12px;
   font-style: normal;
   font-weight: 700;

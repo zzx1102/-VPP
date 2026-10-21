@@ -1,7 +1,19 @@
-# Local DeepSeek key example (copy to application-local.yml)
+# 复制为 application-local.yml（不要提交密钥）
 token:
   secret: ${RUOYI_TOKEN_SECRET:}
 vpp:
+  # 后端与 EMQX 同机部署（宝塔 VPS 生产环境）：
+  mqtt:
+    enabled: true
+    broker: 127.0.0.1
+    port: 1883
+    cmd-topic: vpp/cmd
+  # 后端在本地 Windows 开发、EMQX 在远程服务器时改用：
+  # mqtt:
+  #   enabled: true
+  #   broker: 103.236.91.136
+  #   port: 34743
+  #   cmd-topic: vpp/cmd
   deepseek:
     enabled: ${VPP_DEEPSEEK_ENABLED:false}
     api-key: ${VPP_DEEPSEEK_API_KEY:}

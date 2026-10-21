@@ -10,6 +10,7 @@ import { createGround } from './ground.js';
 import { createWorkbench } from './workbench.js';
 import { createConnectionVisual, makeCurve as buildConnectionCurve, createPreviewLine } from './connections.js';
 import { createPostFX } from './postfx.js';
+import { dispatchRgbLive, RGB_LABELS } from './live-dispatch.js';
 
 // ---------------- 基础场景 ----------------
 const viewport = document.getElementById('viewport');
@@ -675,6 +676,19 @@ function renderDetail() {
       <div class="d-row" style="margin-top:6px"><span class="k">状态</span><span class="v" id="d-batt-state">待机</span></div>`;
   }
 
+  if (c.defId === 'rgb') {
+    const liveText = c.state.liveStatus || '未下发'
+    html += `<div class="d-section">📡 下发到真实设备</div>
+      <p class="connection-help">通过 MQTT 主题 <b>vpp/cmd</b> 控制现场 ESP32，OLED 同步显示颜色。</p>
+      <div class="live-rgb-actions">
+        <button class="btn live-rgb-btn live-rgb-red" data-live-color="red" type="button">红灯</button>
+        <button class="btn live-rgb-btn live-rgb-yellow" data-live-color="yellow" type="button">黄灯</button>
+        <button class="btn live-rgb-btn live-rgb-green" data-live-color="green" type="button">绿灯</button>
+        <button class="btn live-rgb-btn" data-live-color="off" type="button">熄灭</button>
+      </div>
+      <div class="live-dispatch-status" id="d-live-status">${liveText}</div>`;
+  }
+
   // 控制区
   if (e.kind === 'load') {
     html += `<div class="d-section">🎮 调度控制</div>
@@ -738,6 +752,41 @@ function renderDetail() {
     document.getElementById('d-level-val').textContent = ev.target.value + '%';
   };
   document.getElementById('d-del').onclick = () => removeComponent(c);
+  bindLiveRgbControls(c);
+}
+
+function applyLiveRgbState(comp, color) {
+  comp.state.liveColor = color;
+  comp.state.on = color !== 'off';
+  if (color === 'red') comp.state.level = 0.9;
+  else if (color === 'yellow') comp.state.level = 0.65;
+  else if (color === 'green') comp.state.level = 0.35;
+  else comp.state.level = 0;
+}
+
+function bindLiveRgbControls(comp) {
+  if (comp.defId !== 'rgb') return;
+  document.querySelectorAll('[data-live-color]').forEach(btn => {
+    btn.onclick = async () => {
+      const color = btn.dataset.liveColor;
+      const statusEl = document.getElementById('d-live-status');
+      btn.disabled = true;
+      if (statusEl) statusEl.textContent = `正在下发${RGB_LABELS[color] || color}...`;
+      try {
+        const res = await dispatchRgbLive(color);
+        applyLiveRgbState(comp, color);
+        comp.state.liveStatus = `已下发 ${RGB_LABELS[color] || color}`;
+        if (statusEl) statusEl.textContent = comp.state.liveStatus;
+        toast(`📡 ${res.msg || `已下发${RGB_LABELS[color]}`}`);
+      } catch (error) {
+        comp.state.liveStatus = `下发失败：${error.message}`;
+        if (statusEl) statusEl.textContent = comp.state.liveStatus;
+        toast(`⚠️ ${error.message}`);
+      } finally {
+        btn.disabled = false;
+      }
+    };
+  });
 }
 
 // 每帧刷新详情里的数值（不重建 DOM）
@@ -1103,7 +1152,7 @@ function animate() {
 
   // 组件动画（风机叶片 / 风扇 / 灯带亮度…）
   for (const c of components) {
-    if (c.anim) c.anim(dt, c.state.on, c.state.level);
+    if (c.anim) c.anim(dt, c.state.on, c.state.level, c.state.liveColor);
   }
   // 连接线：负载越接近额定值，管体越粗越亮，光点跑得越快
   for (const conn of connections) {

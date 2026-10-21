@@ -1,12 +1,27 @@
 <template>
   <div class="vpp-twin-page">
     <iframe
+      ref="twinFrameRef"
       class="vpp-twin-frame"
       src="/vpp-twin/index.html"
       title="3D 模拟沙盘"
+      @load="syncTwinConfig"
     />
   </div>
 </template>
+
+<script setup>
+const twinFrameRef = ref(null)
+
+function syncTwinConfig() {
+  const frame = twinFrameRef.value
+  if (!frame?.contentWindow) return
+  frame.contentWindow.postMessage({
+    type: 'vpp-config',
+    apiBase: import.meta.env.VITE_APP_BASE_API,
+  }, '*')
+}
+</script>
 
 <style scoped>
 .vpp-twin-page {

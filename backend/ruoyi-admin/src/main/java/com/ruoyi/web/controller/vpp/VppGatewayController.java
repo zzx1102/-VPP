@@ -28,7 +28,7 @@ public class VppGatewayController extends BaseController
         this.jdbcTemplate = jdbcTemplate;
     }
 
-    @PreAuthorize("@ss.hasPermi('vpp:device:list')")
+    @PreAuthorize("@ss.hasPermi('vpp:device:list') or @ss.hasPermi('vpp:plan:dispatch')")
     @GetMapping("/list")
     public AjaxResult list()
     {
