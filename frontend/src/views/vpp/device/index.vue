@@ -383,8 +383,13 @@ function blankForm() {
 function getList() {
   loading.value = true
   listDevice(queryParams.value).then(res => {
-    deviceList.value = res.rows
-    total.value = res.total
+    deviceList.value = res.rows || []
+    total.value = res.total || 0
+  }).catch(() => {
+    // 请求失败时兜底，避免列表残留旧数据
+    deviceList.value = []
+    total.value = 0
+  }).finally(() => {
     loading.value = false
   })
 }
@@ -464,7 +469,8 @@ getList()
 loadGateways()
 onMounted(() => {
   gatewayTimer = window.setInterval(() => {
-    if (!gatewayError.value) loadGateways()
+    // 失败后继续重试（loadGateways 内部有防重入与错误兜底），成功即自动清除错误提示
+    loadGateways()
   }, 10000)
 })
 onBeforeUnmount(() => {

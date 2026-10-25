@@ -5,17 +5,21 @@ import java.util.Date;
 import java.util.List;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.ruoyi.common.core.domain.BaseEntity;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 
 public class VppGovDemand extends BaseEntity
 {
     private static final long serialVersionUID = 1L;
     private Long demandId;
     private String demandNo;
+    @NotBlank(message = "需求标题不能为空")
     private String title;
     @JsonFormat(pattern = "yyyy-MM-dd")
     private Date tradeDate;
     private Integer startPoint;
     private Integer endPoint;
+    @NotNull(message = "削峰目标不能为空")
     private BigDecimal targetDownMw;
     private Long schemeId;
     private String schemeName;

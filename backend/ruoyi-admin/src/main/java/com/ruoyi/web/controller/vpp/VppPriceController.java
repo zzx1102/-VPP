@@ -61,7 +61,14 @@ public class VppPriceController extends BaseController
         java.time.LocalDate d = null;
         if (tradeDate != null && tradeDate.length() >= 10)
         {
-            d = java.time.LocalDate.parse(tradeDate.substring(0, 10));
+            try
+            {
+                d = java.time.LocalDate.parse(tradeDate.substring(0, 10));
+            }
+            catch (Exception e)
+            {
+                return AjaxResult.error(400, "日期格式不正确，应为 yyyy-MM-dd");
+            }
         }
         return success(priceCompareService.reviewTonight(d, city));
     }
@@ -80,6 +87,10 @@ public class VppPriceController extends BaseController
     @PostMapping("/chat")
     public AjaxResult chat(@RequestBody Map<String, Object> body)
     {
+        if (body == null)
+        {
+            throw new ServiceException("请求体不能为空");
+        }
         String tradeDate = body.get("tradeDate") != null ? String.valueOf(body.get("tradeDate")) : null;
         String city = body.get("city") != null ? String.valueOf(body.get("city")) : "\u592A\u539F";
         String message = body.get("message") != null ? String.valueOf(body.get("message")) : "";

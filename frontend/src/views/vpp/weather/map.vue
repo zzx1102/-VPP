@@ -4,7 +4,7 @@
     <div class="page-hero">
       <div>
         <h3>山西省气象地图</h3>
-        <p>实况气温着色 · 点击地市查看湿度、风速与电价压力（数据源 Open-Meteo / GeoJSON: apache/echarts）</p>
+        <p>实况气温着色 · 点击地市查看湿度、风速与电价压力（优先和风天气，失败回退 Open-Meteo · GeoJSON: apache/echarts）· 当前：{{ source }}</p>
       </div>
       <div class="hero-actions">
         <el-button type="primary" :loading="loading" @click="loadAll">刷新实况</el-button>

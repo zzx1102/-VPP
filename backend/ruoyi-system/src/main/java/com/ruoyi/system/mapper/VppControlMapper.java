@@ -13,6 +13,8 @@ public interface VppControlMapper
 
     VppControlPlan selectPlanById(Long planId);
 
+    VppControlPlan selectPlanByIdForUpdate(Long planId);
+
     List<VppControlPlanItem> selectPlanItems(Long planId);
 
     int insertPlan(VppControlPlan plan);

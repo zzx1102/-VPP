@@ -17,7 +17,9 @@ const useUserStore = defineStore(
       nickName: '',
       avatar: '',
       roles: [],
-      permissions: []
+      permissions: [],
+      // 演示模式（只读）：由后端 getInfo 下发，开启时隐藏所有删除类按钮
+      demoReadOnly: false
     }),
     actions: {
       // 登录
@@ -56,6 +58,7 @@ const useUserStore = defineStore(
             this.name = user.userName
             this.nickName = user.nickName
             this.avatar = avatar
+            this.demoReadOnly = !!res.demoReadOnly
             cache.session.set('pwrChrtype', res.pwdChrtype)
             /* 初始密码提示 */
             if(res.isDefaultModifyPwd) {

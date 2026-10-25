@@ -41,6 +41,13 @@ public class VppControlPlan extends BaseEntity
     private String demandTitle;
     private String schemeName;
 
+    /**
+     * 分摊模式：BALANCED / INDUSTRY_FIRST / STORAGE_FIRST / CHARGE_FIRST / PRICE_WEIGHT / CONSUME_FIRST。
+     * 仅内存传递（方案编制时由 VppSchemeServiceImpl 写入，VppControlServiceImpl 生成逐点目标时读取），
+     * 不落库：vpp_control_plan 表没有该列，insert 语句也是显式列，不会被带上。
+     */
+    private String allocMode;
+
     public Long getPlanId() { return planId; }
     public void setPlanId(Long planId) { this.planId = planId; }
     public String getPlanNo() { return planNo; }
@@ -81,4 +88,6 @@ public class VppControlPlan extends BaseEntity
     public void setDemandTitle(String demandTitle) { this.demandTitle = demandTitle; }
     public String getSchemeName() { return schemeName; }
     public void setSchemeName(String schemeName) { this.schemeName = schemeName; }
+    public String getAllocMode() { return allocMode; }
+    public void setAllocMode(String allocMode) { this.allocMode = allocMode; }
 }

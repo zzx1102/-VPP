@@ -1,6 +1,7 @@
 package com.ruoyi.framework.web.service;
 
 import java.util.Set;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.util.CollectionUtils;
 import com.ruoyi.common.constant.Constants;
@@ -18,6 +19,40 @@ import com.ruoyi.framework.security.context.PermissionContextHolder;
 @Service("ss")
 public class PermissionService
 {
+    /** 演示模式（只读）开关：由 vpp.demo.read-only 控制，默认关闭 */
+    @Value("${vpp.demo.read-only:false}")
+    private boolean demoReadOnly;
+
+    /** 演示模式下被拦截的权限后缀（只挡删除 / 清空类，不挡新增、编辑、下发） */
+    private static final String[] DEMO_BLOCKED_SUFFIX = { ":remove", ":delete", ":clean", ":truncate", ":empty" };
+
+    /**
+     * 演示模式是否开启（只读模式）
+     */
+    public boolean isDemoReadOnly()
+    {
+        return demoReadOnly;
+    }
+
+    /**
+     * 演示模式下是否属于被拦截的破坏性操作
+     */
+    private boolean blockedInDemo(String permission)
+    {
+        if (!demoReadOnly || StringUtils.isEmpty(permission))
+        {
+            return false;
+        }
+        for (String suffix : DEMO_BLOCKED_SUFFIX)
+        {
+            if (permission.endsWith(suffix))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /**
      * 验证用户是否具备某权限
      * 
@@ -27,6 +62,11 @@ public class PermissionService
     public boolean hasPermi(String permission)
     {
         if (StringUtils.isEmpty(permission))
+        {
+            return false;
+        }
+        // 演示模式：删除类权限一律拒绝，即使账号本身拥有（含 *:*:* 超管）
+        if (blockedInDemo(permission))
         {
             return false;
         }
@@ -61,6 +101,30 @@ public class PermissionService
         if (StringUtils.isEmpty(permissions))
         {
             return false;
+        }
+        // 演示模式：只要候选里含被拦截的删除类权限，先剔除后再判断
+        if (demoReadOnly)
+        {
+            boolean allBlocked = true;
+            StringBuilder kept = new StringBuilder();
+            for (String permission : permissions.split(Constants.PERMISSION_DELIMITER))
+            {
+                if (blockedInDemo(permission))
+                {
+                    continue;
+                }
+                allBlocked = false;
+                if (kept.length() > 0)
+                {
+                    kept.append(Constants.PERMISSION_DELIMITER);
+                }
+                kept.append(permission);
+            }
+            if (allBlocked)
+            {
+                return false;
+            }
+            permissions = kept.toString();
         }
         LoginUser loginUser = SecurityUtils.getLoginUser();
         if (StringUtils.isNull(loginUser) || CollectionUtils.isEmpty(loginUser.getPermissions()))

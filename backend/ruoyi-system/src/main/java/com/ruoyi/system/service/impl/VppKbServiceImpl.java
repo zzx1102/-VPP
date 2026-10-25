@@ -109,12 +109,16 @@ public class VppKbServiceImpl implements IVppKbService
             for (VppControlPlan plan : plans)
             {
                 List<VppControlPlanItem> items = controlMapper.selectPlanItems(plan.getPlanId());
-                if (items != null && !items.isEmpty())
+                if (items != null)
                 {
-                    Long mid = items.get(0).getMeterId();
-                    BigDecimal t = items.get(0).getTargetDownMw();
-                    if (t == null) t = BigDecimal.ZERO;
-                    meterTargets.merge(mid, t, BigDecimal::add);
+                    for (VppControlPlanItem item : items)
+                    {
+                        Long mid = item.getMeterId();
+                        if (mid == null) continue;
+                        BigDecimal t = item.getTargetDownMw();
+                        if (t == null) t = BigDecimal.ZERO;
+                        meterTargets.merge(mid, t, BigDecimal::add);
+                    }
                 }
             }
         }
@@ -511,12 +515,19 @@ public class VppKbServiceImpl implements IVppKbService
             只输出 JSON（不要 Markdown 代码块），字段：
             {
               "schemeName": "方案名称，简洁中文",
-              "allocMode": "BALANCED|INDUSTRY_FIRST|STORAGE_FIRST|CHARGE_FIRST 之一",
+              "allocMode": "BALANCED|INDUSTRY_FIRST|STORAGE_FIRST|CHARGE_FIRST|PRICE_WEIGHT|CONSUME_FIRST 之一",
               "description": "方案说明，含适用场景、优先资源、风险注意，200字内",
-              "summary": "给调度员浏览的要点列表，用换行分隔"
+              "summary": "给调度员浏览的要点列表，用换行分隔",
+              "startPoint": 72,
+              "endPoint": 83,
+              "targetMw": 1.25
             }
-            allocMode 含义：BALANCED=均衡分摊；INDUSTRY_FIRST=工业/大负荷优先；STORAGE_FIRST=储能优先；CHARGE_FIRST=充电设施优先。
-            若用户提到商场空调/暖通为主，倾向 BALANCED 或 INDUSTRY_FIRST；储能可放电支撑选 STORAGE_FIRST；充电有序限功率选 CHARGE_FIRST。
+            allocMode 含义：BALANCED=均衡分摊；INDUSTRY_FIRST=工业/大负荷优先；STORAGE_FIRST=储能优先；CHARGE_FIRST=充电设施优先；PRICE_WEIGHT=按预测电价加权，高价时段多削、低价时段少削，总削减电量不变；CONSUME_FIRST=优先负荷与充电、储能次之、光伏限发垫后。
+            若用户提到商场空调/暖通为主，倾向 BALANCED 或 INDUSTRY_FIRST；储能可放电支撑选 STORAGE_FIRST；充电有序限功率选 CHARGE_FIRST；强调按电价时段省钱选 PRICE_WEIGHT；强调绿电消纳、不愿弃光选 CONSUME_FIRST。
+            startPoint / endPoint 是 96 点日内索引（15 分钟一点），取值 0~95：0=00:00、72=18:00、83=20:45、95=23:45，必须 startPoint <= endPoint。
+            targetMw 是削峰目标，单位 MW，正数，典型量级 0.5~5 MW。
+            若用户描述里能明确判断出调控时段（如"晚高峰 18 点到 21 点"）就填 startPoint / endPoint，能判断出削峰目标（如"下调 1.25 MW"）就填 targetMw；
+            判断不出来就省略这几个字段，不要编造，targetMw 不要填 0。
             """;
 
         String user = "用户场景描述：\n" + q + "\n\n系统现有户号资源摘要：\n"
@@ -536,17 +547,41 @@ public class VppKbServiceImpl implements IVppKbService
         if (desc.length() > 255) desc = desc.substring(0, 255);
         String summary = String.valueOf(parsed.getOrDefault("summary", desc)).trim();
 
+        // 时段与削峰目标：草稿只是建议，模型输出格式不对就置 null 丢弃，绝不抛异常打断用户。
+        // 能带过去就让「草稿→需求」链路完整（赛题要求的时段/模式/目标三项带入），带不过去前端会忽略缺失参数。
+        Integer startPoint = parsePoint(parsed.get("startPoint"));
+        Integer endPoint = parsePoint(parsed.get("endPoint"));
+        if (startPoint != null && endPoint != null && startPoint > endPoint)
+        {
+            startPoint = null;
+            endPoint = null;
+        }
+        BigDecimal targetMw = parsePositiveMw(parsed.get("targetMw"));
+
         Map<String, Object> draft = new LinkedHashMap<>();
         draft.put("schemeName", name);
         draft.put("allocMode", alloc);
         draft.put("description", desc);
         draft.put("summary", summary);
         draft.put("status", "0");
+        if (startPoint != null) draft.put("startPoint", startPoint);
+        if (endPoint != null) draft.put("endPoint", endPoint);
+        if (targetMw != null) draft.put("targetMw", targetMw);
 
         StringBuilder reply = new StringBuilder();
         reply.append("已根据你的描述起草调控方案，请浏览后点击「确认入库」。\n\n");
         reply.append("方案名称：").append(name).append("\n");
         reply.append("分摊模式：").append(alloc).append("\n");
+        if (startPoint != null && endPoint != null)
+        {
+            reply.append("建议时段：").append(pointLabel(startPoint))
+                .append(" ~ ").append(pointLabel(endPoint))
+                .append("（").append(startPoint).append("~").append(endPoint).append(" 点）\n");
+        }
+        if (targetMw != null)
+        {
+            reply.append("建议削峰目标：").append(targetMw).append(" MW\n");
+        }
         reply.append("说明：").append(desc).append("\n");
         if (StringUtils.isNotEmpty(summary))
         {
@@ -560,6 +595,48 @@ public class VppKbServiceImpl implements IVppKbService
         out.put("role", "服务助手（方案起草）");
         out.put("sources", List.of(Map.of("type", "ai", "title", "DeepSeek 方案草稿")));
         return out;
+    }
+
+    /**
+     * 96 点日内索引校验（15 分钟一点）：必须是 0~95 的整数。
+     * 草稿是"建议"而非"指令"，解析不出来或越界一律返回 null 由调用方丢弃，不抛异常。
+     */
+    private static Integer parsePoint(Object raw)
+    {
+        if (raw == null)
+        {
+            return null;
+        }
+        try
+        {
+            int v = new BigDecimal(String.valueOf(raw).trim()).intValue();
+            return (v >= 0 && v <= 95) ? Integer.valueOf(v) : null;
+        }
+        catch (Exception e)
+        {
+            return null;
+        }
+    }
+
+    /**
+     * 削峰目标校验：正数 MW，保留 3 位 HALF_UP（金额/电量一律 BigDecimal，不用 double）。
+     * 非正数、非数字、解析失败都返回 null 丢弃。
+     */
+    private static BigDecimal parsePositiveMw(Object raw)
+    {
+        if (raw == null)
+        {
+            return null;
+        }
+        try
+        {
+            BigDecimal v = new BigDecimal(String.valueOf(raw).trim());
+            return v.compareTo(BigDecimal.ZERO) > 0 ? v.setScale(3, RoundingMode.HALF_UP) : null;
+        }
+        catch (Exception e)
+        {
+            return null;
+        }
     }
 
     @Override
@@ -578,7 +655,7 @@ public class VppKbServiceImpl implements IVppKbService
         }
         if (!deepSeekClient.allowedAllocModes().contains(alloc))
         {
-            throw new ServiceException("分摊模式无效，可选 BALANCED / INDUSTRY_FIRST / STORAGE_FIRST / CHARGE_FIRST");
+            throw new ServiceException("分摊模式无效，可选 BALANCED / INDUSTRY_FIRST / STORAGE_FIRST / CHARGE_FIRST / PRICE_WEIGHT / CONSUME_FIRST");
         }
         if (desc.length() > 255)
         {

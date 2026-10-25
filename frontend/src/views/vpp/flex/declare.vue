@@ -281,10 +281,14 @@ function seriesData() {
   return { maxArr, minArr }
 }
 
+function onResize() {
+  if (chart) chart.resize()
+}
+
 function ensureChart() {
   if (!chart && chartRef.value) {
     chart = echarts.init(chartRef.value, null, { renderer: 'canvas' })
-    window.addEventListener('resize', () => chart && chart.resize())
+    window.addEventListener('resize', onResize)
   }
   return chart
 }
@@ -561,6 +565,7 @@ onMounted(async () => {
 })
 onBeforeUnmount(() => {
   if (watchTimer) clearTimeout(watchTimer)
+  window.removeEventListener('resize', onResize)
   if (chart) { chart.dispose(); chart = null }
 })
 </script>

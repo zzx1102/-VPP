@@ -1,6 +1,8 @@
 package com.ruoyi.system.domain;
 
 import com.ruoyi.common.core.domain.BaseEntity;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 
 /**
  * VPP-调控与电价知识库条目：设备调控经验 + 电价误差复盘。
@@ -10,6 +12,8 @@ public class VppKbArticle extends BaseEntity
     private static final long serialVersionUID = 1L;
 
     private Long articleId;
+    @NotBlank(message = "标题不能为空")
+    @Size(max = 200, message = "标题不能超过200字")
     private String title;
     /** LOAD / STORAGE / PV / CHARGE / PRICE / ALL */
     private String resourceType;
@@ -17,6 +21,7 @@ public class VppKbArticle extends BaseEntity
     private String scenario;
     private String keywords;
     private String summary;
+    @NotBlank(message = "内容不能为空")
     private String content;
     private String actionCode;
     private String paramHint;

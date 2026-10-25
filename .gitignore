@@ -76,3 +76,8 @@ venv/
 /backend/_fix_encoding.ps1
 /tmp/
 /out.txt
+
+# 构建验证临时目录（vite build --outDir 的临时产物，勿入库）
+.wb-check*/
+.wb-final-check*/
+**/dist_verify/

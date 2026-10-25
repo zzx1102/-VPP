@@ -15,8 +15,8 @@
       <el-form-item label="状态">
         <el-select v-model="queryParams.status" clearable style="width: 140px">
           <el-option label="草稿" value="DRAFT" />
-          <el-option label="已完成" value="DONE" />
-          <el-option label="已下发" value="DISPATCHED" />
+          <!-- 模拟下发后状态为 DONE；DISPATCHED 仅历史兼容展示，不作为筛选项避免空列表 -->
+          <el-option label="已完成/已下发" value="DONE" />
         </el-select>
       </el-form-item>
       <el-form-item>
@@ -24,6 +24,17 @@
         <el-button type="primary" plain icon="Plus" @click="handleAdd">新建计划</el-button>
       </el-form-item>
     </el-form>
+
+    <!-- 赛事口径边界声明：本系统的调控执行为仿真下发，结果/结算/碳排均为 15 分钟口径仿真测算，
+         用于方法验证与对照，避免被误读为现场试运行实测数据 -->
+    <el-alert
+      type="warning"
+      show-icon
+      :closable="false"
+      class="vpp-alert"
+      title="计划执行为仿真下发；执行结果、结算与碳排均为同一套 15 分钟口径的仿真测算，用于方法验证与对照，不代表现场试运行结果。"
+      style="margin-bottom: 12px"
+    />
 
     <el-table v-loading="loading" :data="planList" class="data-table">
       <el-table-column label="计划编号" prop="planNo" min-width="150">
@@ -49,9 +60,10 @@
       <el-table-column label="成功率" prop="successRate" width="100" align="center">
         <template #default="scope">{{ scope.row.successRate != null ? scope.row.successRate + '%' : '-' }}</template>
       </el-table-column>
-      <el-table-column label="操作" width="240" align="center" fixed="right">
+      <el-table-column label="操作" width="320" align="center" fixed="right">
         <template #default="scope">
           <el-button link type="primary" @click="handleDetail(scope.row)">详情</el-button>
+          <el-button v-hasPermi="['vpp:plan:query']" link type="primary" @click="goReport(scope.row)">成绩单</el-button>
           <el-button link type="primary" :disabled="scope.row.status !== 'DRAFT'" @click="handleDispatch(scope.row)">模拟下发</el-button>
           <el-button v-if="scope.row.status === 'DRAFT'" link type="danger" @click="handleDelete(scope.row)">删除</el-button>
         </template>
@@ -156,6 +168,7 @@
       </div>
       <template #footer>
         <el-button v-if="detailEditable" type="success" :loading="savingItems" @click="saveDetailItems">保存目标下调</el-button>
+        <el-button v-if="detail" v-hasPermi="['vpp:plan:query']" type="primary" plain @click="goReport(detail)">调控成绩单</el-button>
         <el-button v-if="detail && (detail.status === 'DONE' || detail.status === 'DISPATCHED')" type="primary" @click="goMonitor">查看执行监测</el-button>
         <el-button v-if="detail && detail.status === 'DRAFT'" type="primary" @click="handleDispatch(detail); detailOpen = false">模拟下发</el-button>
         <el-button @click="detailOpen = false">关闭</el-button>
@@ -306,6 +319,11 @@ function saveDetailItems() {
       getList()
     })
     .finally(() => { savingItems.value = false })
+}
+function goReport(row) {
+  const id = row?.planId ?? detail.value?.planId
+  if (id == null) return
+  proxy.$router.push({ path: '/control/report', query: { planId: String(id) } })
 }
 function goMonitor() {
   if (!detail.value?.planId) return

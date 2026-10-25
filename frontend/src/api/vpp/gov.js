@@ -48,3 +48,13 @@ export function planDemand(id) {
 export function dispatchDemand(id) {
   return request({ url: '/vpp/gov/demand/dispatch/' + id, method: 'put' })
 }
+
+// 演示一键执行：编制 → 下发 → 出结果（返回削峰/结算/碳减排结果卡）
+export function executeDemand(id) {
+  return request({ url: '/vpp/gov/demand/execute/' + id, method: 'put', timeout: 60000 })
+}
+
+// 分摊说明：各户号能力来源、权重、分得 MW、是否触顶
+export function getDemandAllocation(id) {
+  return request({ url: '/vpp/gov/demand/alloc/' + id, method: 'get' })
+}

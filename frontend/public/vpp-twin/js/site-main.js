@@ -12,6 +12,10 @@ scene.add(new THREE.HemisphereLight(0xf8fffc, 0x718489, 2.0))
 const sun = new THREE.DirectionalLight(0xffffff, 2.1); sun.position.set(-12, 22, 10); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.camera.left = -25; sun.shadow.camera.right = 25; sun.shadow.camera.top = 22; sun.shadow.camera.bottom = -22; scene.add(sun)
 const greenLight = new THREE.DirectionalLight(0x78d8ad, .7); greenLight.position.set(14, 10, -12); scene.add(greenLight)
 
+// 注意：不要再给这个场景塞 scene.environment。
+// 试过 PMREM 纯色环境，IBL 的漫反射叠在本来就偏亮的基础色上，整场直接过曝发白、
+// 阴影全糊。金属件发闷的问题在 material() 里夹住 metalness 就够了。
+
 const base = new THREE.Group(); scene.add(base)
 base.add(new THREE.Mesh(new THREE.BoxGeometry(23, .5, 15), new THREE.MeshStandardMaterial({ color: 0xd7e1df, roughness: .85 })))
 base.children[0].position.y = -.28
@@ -44,6 +48,25 @@ function updatePanels() {
 
 overlay.pause.onclick = () => simulation.toggle(); overlay.roam.onclick = () => setRoam(!roaming); overlay.focus.onclick = () => { setRoam(false); interaction.focus({ root: site.focus[0] }) }; overlay.alarm.onclick = () => simulation.clearFault(); document.getElementById('site-fault').onclick = () => { setRoam(false); simulation.triggerFault('大棚环境阈值超限'); interaction.focus({ root: site.focus[0] }) }
 simulation.subscribe(updatePanels); updatePanels(); selectEntity(null)
+
+// ---------------- 调试：定点看设备 ----------------
+// ?_at=x,y,z&_to=x,y,z 直接把相机摆到指定位置，?_ra=0 关掉自动巡游。
+// 只用来逐个检查建模细节，正常访问不带参数就完全无影响。
+const dbg = new URLSearchParams(location.search)
+const dbgAt = dbg.has('_at')
+if (dbgAt) {
+  const at = dbg.get('_at').split(',').map(Number)
+  const to = (dbg.get('_to') || '0,0.5,0').split(',').map(Number)
+  camera.position.set(at[0], at[1], at[2])
+  interaction.controls.target.set(to[0], to[1], to[2])
+  // 默认 minDistance=8 / maxPolarAngle=1.42，贴不到设备跟前，特写时放开
+  interaction.controls.minDistance = 0.4
+  interaction.controls.maxDistance = 200
+  interaction.controls.maxPolarAngle = Math.PI * 0.52
+  interaction.controls.update()
+  setRoam(false)
+}
+if (dbg.get('_ra') === '0') setRoam(false)
 
 const clock = new THREE.Clock(); let last = 0
 function animate(now = 0) {

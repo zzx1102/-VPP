@@ -3,47 +3,762 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>虚拟电厂 3D 数字孪生</title>
+<title>聚能云枢 · 虚拟电厂数字孪生</title>
 <link rel="stylesheet" href="./css/switcher.css">
+<style>
+  /* ============================================================
+     首页 = 场景选择墙（launcher）+ 场景 iframe + 顶部悬停切换条
+     iframe 结构不能动：Vue 外壳的调控结果要靠这一层转 postMessage
+     给三维页，改成页面跳转就断链了。
+     ============================================================ */
+  :root {
+    --vp-bg: #061826;
+    --vp-bg2: #0a1b2a;
+    --vp-ink: #dbe8f2;
+    --vp-muted: #7f9bb0;
+    --vp-cyan: #39f0d8;
+    --vp-line: rgba(74, 168, 214, .22);
+  }
+
+  html, body {
+    background: var(--vp-bg);
+    color: var(--vp-ink);
+  }
+
+  /* ---------------- 场景 iframe ---------------- */
+  #scene-frame {
+    position: absolute;
+    inset: 0;
+    background: var(--vp-bg);
+  }
+
+  /* ---------------- 首屏：场景选择墙 ---------------- */
+  .vp-launch {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 32px 28px;
+    background:
+      radial-gradient(1100px 620px at 18% 8%, rgba(24, 88, 122, .5), transparent 62%),
+      radial-gradient(900px 520px at 86% 92%, rgba(20, 92, 86, .38), transparent 60%),
+      linear-gradient(165deg, #061826 0%, #071c2c 46%, #04121d 100%);
+    transition: opacity .34s ease, visibility .34s;
+  }
+  /* 背景网格：40px 细格 + 200px 粗格，像控制台而不是一张纯色图 */
+  .vp-launch::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(94, 200, 240, .07) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(94, 200, 240, .07) 1px, transparent 1px),
+      linear-gradient(rgba(94, 200, 240, .095) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(94, 200, 240, .095) 1px, transparent 1px);
+    background-size: 40px 40px, 40px 40px, 200px 200px, 200px 200px;
+    mask-image: radial-gradient(circle at 50% 45%, #000 30%, transparent 78%);
+    pointer-events: none;
+  }
+  .vp-launch.is-gone {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
+
+  .vp-launch-inner {
+    position: relative;
+    width: min(1180px, 100%);
+  }
+
+  /* ---- 标题区 ---- */
+  .vp-hero {
+    display: flex;
+    /* 数字组居中对齐整块文案（badge + 主标题 + 说明）。
+       上一版用 flex-end 底对齐，数字就贴在说明文字那一行的高度上，
+       看着像"说明文字右侧挂了个附件"，而不是一组独立的读数。 */
+    align-items: center;
+    justify-content: space-between;
+    gap: 32px;
+    margin-bottom: 40px;
+  }
+  .vp-hero-main { min-width: 0; }
+  /* 右上角三个口径：既是装饰，也把首屏右侧的空填起来 */
+  .vp-hero-nums {
+    display: flex;
+    gap: 0;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    flex-shrink: 0;
+    /* 左侧一道渐隐竖线，把这组读数和标题区切开，不然它像"飘"在右边 */
+    border-left: 1px solid rgba(57, 240, 216, .18);
+    background: linear-gradient(90deg, rgba(57, 240, 216, .05), transparent 70%);
+  }
+  .vp-hero-nums li {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 5px;
+    padding: 2px 22px;
+    border-right: 1px solid rgba(74, 168, 214, .18);
+  }
+  .vp-hero-nums li:first-child { padding-left: 20px; }
+  .vp-hero-nums li:last-child { padding-right: 0; border-right: 0; }
+  .vp-hero-nums b {
+    font: 700 28px/1 Consolas, "Courier New", monospace;
+    font-variant-numeric: tabular-nums;
+    color: #a8f2ff;
+    text-shadow: 0 0 18px rgba(57, 240, 216, .4);
+  }
+  .vp-hero-nums span {
+    color: #6f8ea6;
+    font-size: 11.5px;
+    letter-spacing: .02em;
+    white-space: nowrap;
+  }
+  .vp-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 4px 11px 4px 9px;
+    border: 1px solid rgba(57, 240, 216, .34);
+    border-radius: 999px;
+    background: rgba(57, 240, 216, .08);
+    color: var(--vp-cyan);
+    font-size: 11.5px;
+    letter-spacing: .06em;
+  }
+  .vp-badge::before {
+    content: '';
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--vp-cyan);
+    box-shadow: 0 0 9px var(--vp-cyan);
+  }
+  .vp-hero h1 {
+    margin: 14px 0 0;
+    font-size: 44px;
+    font-weight: 700;
+    letter-spacing: .02em;
+    line-height: 1.16;
+    /* 渐变要早一点进入青色，否则 4 个字宽度内几乎全是白的，看不出渐变 */
+    background: linear-gradient(100deg, #ffffff 0%, #a9f0ff 34%, #56e0b4 72%, #39f0d8 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  .vp-hero h1 span {
+    display: block;
+    margin-top: 9px;
+    font-size: 14.5px;
+    font-weight: 400;
+    letter-spacing: .09em;
+    color: var(--vp-muted);
+    -webkit-text-fill-color: var(--vp-muted);
+  }
+  .vp-hero p {
+    margin: 16px 0 0;
+    color: #8fa9bd;
+    font-size: 13px;
+  }
+  /* 次级说明：前半句是操作指引，后半句是补充技巧，压暗一档才不会抢主句 */
+  .vp-hero p span {
+    margin-left: 6px;
+    color: #5d7b91;
+  }
+
+  /* ---- 卡片墙 ---- */
+  .vp-cards {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 14px;
+    /* 卡片是 <button>，作为 grid item 在部分浏览器里不会自动拉平；
+       显式 stretch + 卡片自身 height:100% 双保险，四张卡底边才对得齐 */
+    align-items: stretch;
+  }
+  .vp-card {
+    position: relative;
+    display: block;
+    box-sizing: border-box;
+    height: 100%;
+    padding: 21px 19px 19px;
+    border: 1px solid var(--vp-line);
+    border-radius: 14px;
+    background:
+      linear-gradient(158deg, rgba(19, 45, 66, .92) 0%, rgba(9, 24, 37, .94) 100%);
+    box-shadow: 0 10px 26px rgba(0, 0, 0, .32), inset 0 1px 0 rgba(255, 255, 255, .04);
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    overflow: hidden;
+    transition: transform .2s ease, border-color .2s ease, box-shadow .2s ease;
+  }
+  /* 顶部资源色条：悬停时才亮起来 */
+  .vp-card::before {
+    content: '';
+    position: absolute;
+    inset: 0 0 auto 0;
+    height: 2px;
+    background: linear-gradient(90deg, transparent, var(--c, #39f0d8), transparent);
+    opacity: .35;
+    transition: opacity .2s ease;
+  }
+  .vp-card::after {
+    content: '';
+    position: absolute;
+    left: -40%;
+    right: -40%;
+    bottom: -110px;
+    height: 150px;
+    background: radial-gradient(closest-side, var(--c, #39f0d8), transparent 72%);
+    opacity: 0;
+    transition: opacity .25s ease;
+    pointer-events: none;
+  }
+  .vp-card:hover,
+  .vp-card:focus-visible {
+    transform: translateY(-4px);
+    border-color: var(--c, #39f0d8);
+    box-shadow: 0 18px 38px rgba(0, 0, 0, .46), 0 0 0 1px rgba(255, 255, 255, .04) inset;
+    outline: none;
+  }
+  .vp-card:hover::before,
+  .vp-card:focus-visible::before { opacity: 1; }
+  .vp-card:hover::after,
+  .vp-card:focus-visible::after { opacity: .14; }
+
+  .vp-card-no {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    color: var(--vp-muted);
+    font-size: 11px;
+    letter-spacing: .1em;
+  }
+  .vp-card-no i {
+    /* 绝对定位到卡片右上角。留在 .vp-card-no 里会把这一行撑高 1~2px，
+       第 3 张卡就比其它三张高出一截，四张底边参差。 */
+    position: absolute;
+    top: 18px;
+    right: 18px;
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: rgba(57, 240, 216, .12);
+    color: var(--vp-cyan);
+    font-size: 10px;
+    font-style: normal;
+    letter-spacing: 0;
+  }
+  .vp-card-icon {
+    display: block;
+    margin: 15px 0 12px;
+    font-size: 34px;
+    line-height: 1;
+    filter: drop-shadow(0 0 12px rgba(0, 0, 0, .5));
+  }
+  .vp-card strong {
+    display: block;
+    font-size: 15.5px;
+    font-weight: 600;
+    letter-spacing: .01em;
+  }
+  .vp-card em {
+    display: block;
+    margin-top: 9px;
+    min-height: 37px;
+    color: #8aa5b9;
+    font-size: 12px;
+    font-style: normal;
+    line-height: 1.55;
+  }
+  .vp-card-tag {
+    display: inline-block;
+    margin-top: 12px;
+    padding: 2px 8px;
+    border: 1px solid rgba(127, 155, 176, .28);
+    border-radius: 4px;
+    color: #93aec2;
+    font-size: 10.5px;
+    letter-spacing: .04em;
+  }
+
+  .vp-foot {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 18px;
+    margin-top: 28px;
+    padding-top: 15px;
+    border-top: 1px solid rgba(74, 168, 214, .14);
+    color: #6e8ba1;
+    font-size: 11.5px;
+  }
+  .vp-foot b { color: #a9c4d6; font-weight: 500; }
+
+  /* ---------------- 场景内：顶部悬停切换条 ---------------- */
+  /* 四个场景页自己已经占满顶部/右侧/底部，任何常驻控件都会打架。
+     做法：屏幕最上沿留 11px 热区，鼠标碰到才滑下来。
+     入口页显示时整条隐藏，避免在卡片墙上误触。 */
+  .vp-dock {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 45;
+    height: 11px;
+    display: none;
+  }
+  body.is-scene .vp-dock { display: block; }
+  .vp-dock-bar {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    height: 46px;
+    padding: 0 16px;
+    border-bottom: 1px solid rgba(74, 168, 214, .28);
+    background: rgba(6, 20, 32, .96);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, .5);
+    backdrop-filter: blur(12px);
+    transform: translateY(-100%);
+    transition: transform .22s cubic-bezier(.4, 0, .2, 1);
+  }
+  .vp-dock:hover .vp-dock-bar,
+  .vp-dock:focus-within .vp-dock-bar { transform: translateY(0); }
+
+  .vp-dock-brand {
+    display: flex;
+    align-items: baseline;
+    gap: 7px;
+    padding-right: 14px;
+    border-right: 1px solid rgba(74, 168, 214, .18);
+    white-space: nowrap;
+  }
+  .vp-dock-brand b { font-size: 13px; letter-spacing: .02em; }
+  .vp-dock-brand i { color: var(--vp-muted); font-size: 11px; font-style: normal; }
+
+  .vp-dock-tabs { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; }
+  .vp-dock-tab {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 11px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: transparent;
+    color: #93aec2;
+    font: inherit;
+    font-size: 12px;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: .16s ease;
+  }
+  .vp-dock-tab:hover { background: rgba(38, 78, 105, .55); color: #eaf7ff; }
+  .vp-dock-tab.is-cur {
+    border-color: var(--c, #39f0d8);
+    background: rgba(30, 76, 96, .7);
+    color: #eaf7ff;
+  }
+  .vp-dock-tab span { opacity: .62; font-family: Consolas, monospace; font-size: 10.5px; }
+  /* 当前项左边一个小色块，扫一眼就知道在哪 */
+  .vp-dock-tab.is-cur::before {
+    content: '';
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--c, #39f0d8);
+    box-shadow: 0 0 8px var(--c, #39f0d8);
+  }
+  .vp-dock-hint { color: #5f7c92; font-size: 11px; white-space: nowrap; }
+
+  /* ---------------- 响应式 ---------------- */
+  @media (max-width: 1180px) {
+    .vp-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .vp-hero h1 { font-size: 36px; }
+    /* 窄屏把三个口径挪到标题下方，别和 h1 抢宽度。
+       竖线要从"左侧"换成"上侧"，否则在纵向排列里是一条突兀的竖杠 */
+    .vp-hero { flex-direction: column; align-items: flex-start; gap: 18px; }
+    .vp-hero-nums {
+      padding: 12px 0 0;
+      border-left: 0;
+      border-top: 1px solid rgba(57, 240, 216, .18);
+      background: linear-gradient(180deg, rgba(57, 240, 216, .05), transparent 70%);
+    }
+    .vp-hero-nums li { align-items: flex-start; padding: 0 20px 0 0; border-right: 0; }
+    .vp-hero-nums li:first-child { padding-left: 0; }
+    .vp-hero-nums b { font-size: 22px; }
+  }
+  @media (max-width: 680px) {
+    .vp-launch { padding: 22px 16px; align-items: flex-start; }
+    .vp-cards { grid-template-columns: 1fr; }
+    .vp-hero h1 { font-size: 26px; }
+    .vp-hero h1 span { font-size: 12.5px; }
+    .vp-card-icon { font-size: 24px; }
+    .vp-hero p span { display: block; margin: 6px 0 0; }
+    .vp-dock-hint { display: none; }
+  }
+  /* 矮视口（笔记本浏览器可视区常在 640~720）：整块内容要能压进一屏 */
+  @media (max-height: 720px) {
+    .vp-launch { padding: 20px 28px; }
+    .vp-hero { margin-bottom: 18px; }
+    .vp-hero h1 { margin-top: 10px; font-size: 30px; }
+    .vp-hero h1 span { margin-top: 6px; font-size: 12.5px; }
+    .vp-hero p { margin-top: 10px; font-size: 12px; }
+    .vp-card { padding: 14px 15px 13px; }
+    .vp-card-icon { margin: 9px 0 7px; font-size: 24px; }
+    .vp-card em { margin-top: 6px; min-height: 0; }
+    .vp-card-tag { margin-top: 9px; }
+    .vp-foot { margin-top: 16px; padding-top: 12px; }
+  }
+
+  /* ============================================================
+     调控结果联动面板（原样保留）
+     ============================================================ */
+  .twin-hud {
+    position: fixed;
+    z-index: 21;
+    left: 14px;
+    bottom: 40px;
+    width: 320px;
+    border: 1px solid var(--switcher-border);
+    border-radius: 8px;
+    background: var(--switcher-panel);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, .28);
+    color: var(--switcher-text);
+    backdrop-filter: blur(10px);
+    font-size: 12px;
+    overflow: hidden;
+  }
+  .twin-hud[hidden] { display: none; }
+  .hud-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 7px 10px;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+    text-align: left;
+  }
+  .hud-live {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #5b6b7d;
+    flex-shrink: 0;
+  }
+  .hud-live.is-live { background: #4ecf9a; box-shadow: 0 0 8px rgba(78, 207, 154, .85); }
+  .hud-title { flex: 1; font-weight: 600; }
+  .hud-fold { color: var(--switcher-muted); font-size: 11px; }
+  .hud-body { padding: 2px 10px 9px; }
+  .twin-hud.is-folded .hud-body { display: none; }
+  .hud-line { display: flex; gap: 8px; line-height: 1.85; }
+  .hk { width: 34px; flex-shrink: 0; color: var(--switcher-muted); }
+  .hv {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: Consolas, "Courier New", monospace;
+  }
+  .hv.accent { color: #4ecf9a; font-weight: 600; }
+  .hud-devices { margin-top: 6px; max-height: 118px; overflow-y: auto; }
+  .hud-device { display: flex; gap: 6px; align-items: baseline; padding: 2px 0; }
+  .hud-device .dname {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--switcher-text);
+  }
+  .hud-device .dval { flex-shrink: 0; font-size: 11px; color: #8fd8f2; }
+  .hud-device .dval.temp { color: #e0b968; }
+  .hud-device .dval.power { color: #4ecf9a; }
+  .hud-sync { margin-top: 6px; color: var(--switcher-muted); font-size: 11px; }
+  @media (max-width: 640px) { .twin-hud { width: calc(100% - 28px); } }
+</style>
 </head>
 <body>
   <main class="account-shell">
-    <iframe id="scene-frame" title="虚拟电厂三维仿真场景" src="./hardware.html"></iframe>
-    <div class="account-switcher" aria-label="户号切换">
-      <label for="account-select">当前户号</label>
-      <select id="account-select">
-        <option value="esp32">户号01 · 3D 仿真试验台</option>
-        <option value="greenhouse">户号02 · 智慧温室农业基地</option>
-        <option value="babylon">户号03 · Babylon.js PBR 渲染底座</option>
-      </select>
+    <iframe id="scene-frame" title="虚拟电厂三维仿真场景"></iframe>
+
+    <!-- ============ 首屏：场景选择墙 ============ -->
+    <div class="vp-launch" id="vp-launch">
+      <div class="vp-launch-inner">
+        <header class="vp-hero">
+          <div class="vp-hero-main">
+            <div class="vp-badge">虚拟电厂 · 三维数字孪生</div>
+            <h1>
+              聚能云枢
+              <span>负荷类虚拟电厂智能仿真运营平台</span>
+            </h1>
+            <p>选择一处场景进入沙盘<span>也可把鼠标移到屏幕顶沿随时切换 · Esc 回到本页</span></p>
+          </div>
+          <!-- 三个口径与站群顶栏同源：10 户号 / 40 台设备 / 4.130 MW -->
+          <ul class="vp-hero-nums">
+            <li><b>10</b><span>聚合户号</span></li>
+            <li><b>40</b><span>接入设备</span></li>
+            <li><b>4.130</b><span>总容量 MW</span></li>
+          </ul>
+        </header>
+
+        <nav class="vp-cards" id="vp-cards" aria-label="场景选择"></nav>
+
+        <div class="vp-foot">
+          <span>数据源 <b>后台设备台账</b></span>
+          <span>渲染 <b>Three.js · WebGL</b></span>
+          <span>调控联动 <b>最近一次模拟下发</b></span>
+        </div>
+      </div>
     </div>
+
+    <!-- ============ 场景内：顶部悬停切换条 ============ -->
+    <div class="vp-dock" id="vp-dock">
+      <div class="vp-dock-bar">
+        <div class="vp-dock-brand">
+          <b>聚能云枢</b>
+          <i>数字孪生</i>
+        </div>
+        <nav class="vp-dock-tabs" id="vp-dock-tabs" aria-label="场景切换"></nav>
+        <span class="vp-dock-hint">鼠标离开顶沿自动收起</span>
+      </div>
+    </div>
+
+    <section class="twin-hud" id="twin-hud" hidden aria-label="调控站端联动">
+      <button type="button" class="hud-head" id="hud-toggle">
+        <span class="hud-live" id="hud-live"></span>
+        <span class="hud-title">调控站端联动</span>
+        <span class="hud-fold" id="hud-fold">收起</span>
+      </button>
+      <div class="hud-body">
+        <div class="hud-line"><span class="hk">计划</span><span class="hv" id="hud-plan">--</span></div>
+        <div class="hud-line"><span class="hk">下调</span><span class="hv accent" id="hud-mw">-- MW</span></div>
+        <div class="hud-line"><span class="hk">户号</span><span class="hv" id="hud-meter">--</span></div>
+        <div class="hud-devices" id="hud-devices"></div>
+        <div class="hud-sync" id="hud-sync">与上方「最近一次模拟下发」同源 · 等待推送…</div>
+      </div>
+    </section>
   </main>
+
   <script>
     (() => {
       const STORAGE_KEY = 'vpp-active-account';
       const LEGACY_KEY = 'vpp-twin-account';
-      const frame = document.getElementById('scene-frame');
-      const select = document.getElementById('account-select');
-      const pages = { esp32: './hardware.html', greenhouse: './greenhouse.html', babylon: './babylon-demo/index.html' };
-      const stored = localStorage.getItem(STORAGE_KEY) || 'esp32';
-      const active = Object.prototype.hasOwnProperty.call(pages, stored) ? stored : 'esp32';
 
-      function selectAccount(accountId) {
-        const next = Object.prototype.hasOwnProperty.call(pages, accountId) ? accountId : 'esp32';
-        localStorage.setItem(STORAGE_KEY, next);
-        localStorage.setItem(LEGACY_KEY, next);
-        select.value = next;
-        const nextUrl = pages[next];
-        if (frame.getAttribute('src') !== nextUrl) frame.src = nextUrl;
+      // 四套场景：页面 / 户号 / 图标 / 主色。主色和三维页里的资源色保持一致。
+      const ACCOUNTS = [
+        { id: 'esp32', page: './hardware.html', no: '户号 01', icon: '⚡', name: '3D 仿真试验台',
+          desc: 'ESP32 硬件在环 · 组件拖拽与端口连线', tag: '微电网实验', color: '#f2d05a' },
+        { id: 'greenhouse', page: './greenhouse.html', no: '户号 02', icon: '🌱', name: '智慧温室农业基地',
+          desc: '光储充一体 · 温室环境与灌溉负荷', tag: '农业负荷', color: '#5fd39a' },
+        { id: 'bizpark', page: './bizpark.html', no: '户号 03', icon: '🏢', name: '商业综合体源荷储',
+          desc: '中央空调 · 屋顶光伏 · 用户侧储能', tag: '楼宇负荷', color: '#5ec8f0' },
+        { id: 'fleet', page: './fleet.html', no: '全域视图', icon: '🗺️', name: '10 户号站群',
+          desc: '多户号聚合沙盘 · 聚合可调能力总览', tag: '聚合视图', color: '#39f0d8' },
+      ];
+      const byId = id => ACCOUNTS.find(a => a.id === id);
+
+      const frame = document.getElementById('scene-frame');
+      const launch = document.getElementById('vp-launch');
+      const cards = document.getElementById('vp-cards');
+      const dockTabs = document.getElementById('vp-dock-tabs');
+
+      // 上次进入的户号：只用来决定预加载哪一页、以及在卡片上打个标
+      const stored = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(LEGACY_KEY) || 'bizpark';
+      const active = byId(stored) ? stored : 'bizpark';
+
+      // ---- 卡片墙 ----
+      ACCOUNTS.forEach(a => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'vp-card';
+        b.dataset.account = a.id;
+        b.style.setProperty('--c', a.color);
+
+        const no = document.createElement('span');
+        no.className = 'vp-card-no';
+        no.textContent = a.no;
+        // 「上次进入」角标不在这里画，统一交给 markActive()，避免两处逻辑打架
+        const icon = document.createElement('span');
+        icon.className = 'vp-card-icon';
+        icon.textContent = a.icon;
+        const name = document.createElement('strong');
+        name.textContent = a.name;
+        const desc = document.createElement('em');
+        desc.textContent = a.desc;
+        const tag = document.createElement('span');
+        tag.className = 'vp-card-tag';
+        tag.textContent = a.tag;
+
+        b.append(no, icon, name, desc, tag);
+        b.addEventListener('click', () => selectAccount(a.id, true));
+        cards.appendChild(b);
+      });
+
+      // ---- 顶部切换条 ----
+      ACCOUNTS.forEach(a => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'vp-dock-tab';
+        b.dataset.account = a.id;
+        b.style.setProperty('--c', a.color);
+        const icon = document.createElement('b');
+        icon.textContent = a.icon;
+        icon.style.fontWeight = '400';
+        const txt = document.createElement('strong');
+        txt.textContent = a.name;
+        txt.style.fontWeight = '400';
+        const no = document.createElement('span');
+        no.textContent = a.no.replace('户号 ', '').replace('全域视图', 'FLEET');
+        b.append(icon, txt, no);
+        b.addEventListener('click', () => selectAccount(a.id, true));
+        dockTabs.appendChild(b);
+      });
+
+      function syncTabs(id) {
+        dockTabs.querySelectorAll('.vp-dock-tab').forEach(t => {
+          t.classList.toggle('is-cur', t.dataset.account === id);
+        });
       }
 
-      select.addEventListener('change', event => selectAccount(event.target.value));
-      selectAccount(active);
+      // 「上次进入」角标跟着当前户号走：按 Esc 退回卡片墙时不能还标着上一个
+      function markActive(id) {
+        cards.querySelectorAll('.vp-card').forEach(c => {
+          const no = c.querySelector('.vp-card-no');
+          const old = no.querySelector('i');
+          if (old) old.remove();
+          if (c.dataset.account !== id) return;
+          const i = document.createElement('i');
+          i.textContent = '上次进入';
+          no.appendChild(i);
+        });
+      }
+
+      // 记住上次进入，并同步 iframe
+      function selectAccount(accountId, closeLaunch) {
+        const a = byId(accountId) || byId('bizpark');
+        localStorage.setItem(STORAGE_KEY, a.id);
+        localStorage.setItem(LEGACY_KEY, a.id);
+        syncTabs(a.id);
+        markActive(a.id);
+        if (frame.getAttribute('src') !== a.page) frame.src = a.page;
+        if (closeLaunch) {
+          launch.classList.add('is-gone');
+          document.body.classList.add('is-scene');
+        }
+      }
+
+      selectAccount(active, false);
+
+      // ---- 调控结果联动：接收数字孪生页（Vue 外壳）推送的后台下发结果 ----
+      const hud = document.getElementById('twin-hud');
+      const hudLive = document.getElementById('hud-live');
+      const hudFold = document.getElementById('hud-fold');
+      const hudPlan = document.getElementById('hud-plan');
+      const hudMw = document.getElementById('hud-mw');
+      const hudMeter = document.getElementById('hud-meter');
+      const hudDevices = document.getElementById('hud-devices');
+      const hudSync = document.getElementById('hud-sync');
+      let lastPayload = null;
+
+      document.getElementById('hud-toggle').addEventListener('click', () => {
+        const folded = hud.classList.toggle('is-folded');
+        hudFold.textContent = folded ? '展开' : '收起';
+      });
+
+      function toText(v, digits, suffix) {
+        const n = Number(v);
+        if (v === null || v === undefined || v === '' || !Number.isFinite(n)) return null;
+        return n.toFixed(digits) + suffix;
+      }
+
+      function render(payload) {
+        const planNo = typeof payload.planNo === 'string' ? payload.planNo : '';
+        hud.hidden = false;
+        hudLive.classList.toggle('is-live', !!planNo);
+        hudPlan.textContent = planNo ? planNo + (payload.planName ? ' · ' + payload.planName : '') : '暂无下发记录';
+        hudPlan.title = hudPlan.textContent;
+        const mw = toText(payload.downMw, 3, ' MW');
+        hudMw.textContent = mw || '-- MW';
+        hudMeter.textContent = typeof payload.meterNames === 'string' && payload.meterNames ? payload.meterNames : '--';
+        hudMeter.title = hudMeter.textContent;
+
+        // 设备名称来自后台台账，一律用 textContent 写入，不拼 HTML
+        hudDevices.textContent = '';
+        const devices = Array.isArray(payload.devices) ? payload.devices : [];
+        devices.forEach(d => {
+          const row = document.createElement('div');
+          row.className = 'hud-device';
+          const name = document.createElement('span');
+          name.className = 'dname';
+          name.textContent = typeof d.deviceName === 'string' && d.deviceName ? d.deviceName : '未命名设备';
+          row.appendChild(name);
+          [['socPct', 0, '%'], ['setpoint', 1, '℃'], ['powerMw', 3, 'MW']].forEach(([key, digits, suffix], i) => {
+            const text = toText(d[key], digits, suffix);
+            if (!text) return;
+            const val = document.createElement('span');
+            val.className = 'dval' + (i === 1 ? ' temp' : i === 2 ? ' power' : '');
+            val.textContent = text;
+            row.appendChild(val);
+          });
+          hudDevices.appendChild(row);
+        });
+
+        const t = Number(payload.syncedAt);
+        if (Number.isFinite(t) && t > 0) {
+          const d = new Date(t);
+          const p = n => String(n).padStart(2, '0');
+          const focus = typeof payload.focusType === 'string' && payload.focusType
+            ? (' · 已定位' + ({ CHARGE: '充电站', STORAGE: '储能', LOAD: '中央空调', PV: '屋顶光伏' }[payload.focusType] || payload.focusType))
+            : '';
+          hudSync.textContent = '与调度角标同源 · 同步于 '
+            + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds()) + focus;
+        } else {
+          hudSync.textContent = '与上方「最近一次模拟下发」同源 · 等待推送…';
+        }
+      }
+
+      function relay(payload) {
+        if (!frame || !frame.contentWindow) return;
+        try {
+          frame.contentWindow.postMessage({ type: 'vpp:twin-sync', payload: payload }, window.location.origin);
+        } catch (e) {
+          // 场景页正在切换，忽略
+        }
+      }
+
+      // 场景页切换/重新加载后，把最近一次结果补推给新的三维页面
+      frame.addEventListener('load', () => { if (lastPayload) relay(lastPayload); });
 
       window.addEventListener('message', event => {
-        if (event.data?.type !== 'vpp-config') return;
+        if (event.origin !== window.location.origin) return;
+        const msg = event.data;
+        if (!msg || msg.type !== 'vpp:twin-sync') return;
+        const payload = msg.payload || {};
+        lastPayload = payload;
+        render(payload);
+        relay(payload);
+      });
+
+      window.addEventListener('message', event => {
+        if (!event.data || event.data.type !== 'vpp-config') return;
         const child = frame.contentWindow;
         if (child) child.postMessage(event.data, '*');
+      });
+
+      // Esc 从场景退回入口页（卡片墙）
+      window.addEventListener('keydown', e => {
+        if (e.key !== 'Escape') return;
+        if (!launch.classList.contains('is-gone')) return;
+        launch.classList.remove('is-gone');
+        document.body.classList.remove('is-scene');
       });
     })();
   </script>

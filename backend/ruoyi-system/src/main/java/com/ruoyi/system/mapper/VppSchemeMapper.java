@@ -16,6 +16,7 @@ public interface VppSchemeMapper
 
     List<VppGovDemand> selectDemandList(VppGovDemand query);
     VppGovDemand selectDemandById(Long demandId);
+    VppGovDemand selectDemandByIdForUpdate(Long demandId);
     int insertDemand(VppGovDemand demand);
     int updateDemand(VppGovDemand demand);
     int deleteDemandById(Long demandId);

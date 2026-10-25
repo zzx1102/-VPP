@@ -18,17 +18,19 @@ import {
   formatOledMirror,
   RGB_LABELS,
 } from './live-dispatch.js';
+import { createBackdrop } from './backdrop.js';
 
 let oledPollTimer = null;
 
 // ---------------- 基础场景 ----------------
 const viewport = document.getElementById('viewport');
 const scene = new THREE.Scene();
+// 纯色背景只作为兜底（天幕球壳万一没加载出来不至于白屏）
 scene.background = new THREE.Color(0x071b30);
 scene.fog = new THREE.Fog(0x071b30, 34, 86);
 
 const camera = new THREE.PerspectiveCamera(46, viewport.clientWidth / viewport.clientHeight, 0.1, 200);
-camera.position.set(3, 16, 20);
+camera.position.set(3.4, 13.2, 17.4);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(viewport.clientWidth, viewport.clientHeight);
@@ -44,6 +46,9 @@ viewport.appendChild(renderer.domElement);
 const envTexture = createStudioEnvironment(renderer);
 scene.environment = envTexture;
 scene.environmentIntensity = 0.85;
+
+// 背景天幕：竖向渐变 + 背后柔光，取代原来那块纯色
+scene.add(createBackdrop().mesh);
 
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
@@ -75,8 +80,29 @@ renderer.domElement.addEventListener('wheel', event => {
   controls.update();
 }, { capture: true, passive: false });
 
-function resetView() {
-  flyTo(new THREE.Vector3(3, 16, 20), new THREE.Vector3(0, 0.35, 0));
+// ---------------- 调试：定点看组件 ----------------
+// ?_at=x,y,z&_to=x,y,z 直接把相机摆到指定位置，?_bare=1 收起所有面板。
+// 只用来逐个检查建模细节，正常访问不带参数就完全无影响。
+const dbg = new URLSearchParams(location.search);
+if (dbg.has('_at')) {
+  const at = dbg.get('_at').split(',').map(Number);
+  const to = (dbg.get('_to') || '0,0.35,0').split(',').map(Number);
+  camera.position.set(at[0], at[1], at[2]);
+  controls.target.set(to[0], to[1], to[2]);
+  controls.minDistance = 0.4;
+  controls.maxDistance = 200;
+  controls.maxPolarAngle = Math.PI * 0.54;
+  controls.update();
+}
+if (dbg.get('_bare') === '1') {
+  // 只留三维画面：顶栏 / 左侧组件库 / 右侧详情 / 底部图例与提示
+  for (const sel of ['#topbar', '#library', '#detail', '.stage-controls', '.stage-legend', '#connection-hint', '#toast']) {
+    const el = document.querySelector(sel);
+    if (el) el.style.display = 'none';
+  }
+}
+
+function resetView() {  flyTo(new THREE.Vector3(3.4, 13.2, 17.4), new THREE.Vector3(0, 0.55, 0));
 }
 function topView() {
   flyTo(new THREE.Vector3(0, 24, 0.1), new THREE.Vector3(0, 0, 0));
@@ -125,7 +151,7 @@ scene.add(sun);
 const fill = new THREE.DirectionalLight(0x8fd8ff, 0.75);
 fill.position.set(-11, 8, 5);
 scene.add(fill);
-const rimLight = new THREE.DirectionalLight(0x39f0d8, 0.95);
+const rimLight = new THREE.DirectionalLight(0x39f0d8, 0.5);
 rimLight.position.set(-3, 6, -13);
 scene.add(rimLight);
 
@@ -136,6 +162,16 @@ scene.add(ground.group);
 // 工作台环境：桌裙立柱、背板线槽、侧柜与台面仪器，衬托设备沙盘
 const workbench = createWorkbench();
 scene.add(workbench.group);
+
+// 大棚沙盘：每个种植分区里的设备，以及它相对分区中心的落位 [defId, dx, z]。
+// 这是唯一的一份点位表 —— 建模（苗床上的苗）和摆设备都用它，
+// 否则苗会长在设备脚下，直接从机身里穿出来。
+const GH_ZONE_DEVICES = [
+  ['ghTemp', -1.9, -4.0], ['ghLight', 0, -4.0], ['ghSoil', 1.9, -4.0],
+  ['ghCo2', -1.9, -1.4], ['ghFan', 0, 2.2], ['ghValve', 1.9, 2.2],
+  ['ghLightBar', -1.9, 4.4], ['ghHeater', 0, 4.4], ['ghShade', 1.9, 4.4],
+  ['ghMist', 0, 5.75], ['ghCamera', -2.3, 0.8],
+]
 
 function createGreenhouseEnvironment() {
   const group = new THREE.Group();
@@ -202,7 +238,11 @@ function createGreenhouseEnvironment() {
       const soil = new THREE.Mesh(new THREE.BoxGeometry(0.82, 0.08, 10.15), soilMaterial);
       soil.position.set(centerX + bedX, 0.27, 0);
       group.add(soil);
+      // 苗要避开设备：设备机身是实心的，苗长在它脚下就会从机身侧面穿出来。
+      // 判断用"同一列 + z 相距 0.55 以内"，正好卡住设备的真实占地。
+      const blocked = (z) => GH_ZONE_DEVICES.some(([, dx, dz]) => Math.abs(bedX - dx) < 0.62 && Math.abs(z - dz) < 0.55);
       for (let z = -4.5; z <= 4.5; z += 0.9) {
+        if (blocked(z)) continue;
         const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.035, 0.24, 7), leafMaterial);
         stem.position.set(centerX + bedX, 0.44, z);
         group.add(stem);
@@ -316,7 +356,7 @@ function renderLibrary() {
 // ---------------- 组件增删 ----------------
 function addComponent(defId, pos, state, customName, silent, zone) {
   const { group, def, ports, anim, label } = createComponentModel(defId, customName);
-  group.scale.setScalar(1.25);
+  group.scale.setScalar(1.45);
   const defaultOn = def.electric.kind === 'source' || def.electric.kind === 'sensor' || def.electric.kind === 'ctrl';
   const comp = {
     id: nextId++,
@@ -424,7 +464,9 @@ function updateConnectionGeometry(conn) {
   conn.visual = createConnectionVisual(curve, {
     color: conn.isData ? 0x2f7fe0 : 0xe0483a,
     flow: !conn.isData,
-    baseRadius: conn.isData ? 0.028 : 0.05
+    // 线径：从 0.05 收细过一轮，但线现在贴着台面走，太细就只剩一条彩线、
+    // 看不出是圆柱了，停在 0.04 / 0.026。
+    baseRadius: conn.isData ? 0.026 : 0.04
   });
   scene.add(conn.visual.group);
   conn.activeValue = wasActive;
@@ -646,8 +688,8 @@ function selectComponent(comp) {
       // 不改材质，仅通过 label 缩放提示选中
     }
   }));
-  components.forEach(c => c.label && (c.label.scale.set(1.6, 0.4, 1)));
-  if (comp && comp.label) comp.label.scale.set(2.0, 0.5, 1);
+  components.forEach(c => c.label && (c.label.scale.set(1.28, 0.32, 1)));
+  if (comp && comp.label) comp.label.scale.set(1.7, 0.42, 1);
   renderDetail();
 }
 
@@ -1107,7 +1149,18 @@ function simulate(dt) {
   document.getElementById('stat-batt').textContent =
     battPower > 0.05 ? `放电 ${battPower.toFixed(1)}W` : battPower < -0.05 ? `充电 ${(-battPower).toFixed(1)}W` : '待机';
   document.getElementById('stat-batt').style.color = battPower > 0.05 ? '#dc2626' : battPower < -0.05 ? '#16a34a' : '#c8dced';
-  document.getElementById('stat-soc').textContent = batt ? batt.state.soc.toFixed(0) + '%' : '--%';
+  // 后台下发结果（由外层页面 postMessage 推送）优先：让三维场景的储能 SOC 跟随台账变化
+  const socEl = document.getElementById('stat-soc');
+  const sync = window.__vppTwinSync;
+  if (sync && sync.socPct != null) {
+    socEl.textContent = sync.socPct.toFixed(0) + '%';
+    socEl.style.color = '#f59e0b';
+    socEl.title = '后台下发结果 · ' + (sync.planNo || '');
+  } else {
+    socEl.textContent = batt ? batt.state.soc.toFixed(0) + '%' : '--%';
+    socEl.style.color = '';
+    socEl.removeAttribute('title');
+  }
   const bus = gen + (battPower > 0 ? battPower : 0) - load;
   const busEl = document.getElementById('stat-bus');
   busEl.textContent = (bus >= 0 ? '+' : '') + bus.toFixed(1) + ' W';
@@ -1251,12 +1304,7 @@ function buildGreenhouseScene() {
     { name: '叶菜区', x: 0 },
     { name: '果蔬区', x: 7.2 },
   ];
-  const zoneDevices = [
-    ['ghTemp', -1.9, -4.0], ['ghLight', 0, -4.0], ['ghSoil', 1.9, -4.0],
-    ['ghCo2', -1.9, -1.4], ['ghFan', 0, 2.2], ['ghValve', 1.9, 2.2],
-    ['ghLightBar', -1.9, 4.4], ['ghHeater', 0, 4.4], ['ghShade', 1.9, 4.4],
-    ['ghMist', 0, 5.75], ['ghCamera', -2.3, 0.8],
-  ];
+  const zoneDevices = GH_ZONE_DEVICES;
   zones.forEach(zone => zoneDevices.forEach(([defId, dx, z]) => {
     addComponent(defId, new THREE.Vector3(zone.x + dx, 0, z), null, null, true, zone.name);
   }));
@@ -1442,3 +1490,18 @@ if (!loadScene()) {
   saveScene(true);
 }
 animate();
+
+// ---------------- 调控结果联动（外层页面 postMessage → 三维场景） ----------------
+// 只落到一个 window 变量上，避免改动上面的仿真逻辑；顶栏 SOC 读取该变量即可跟随后台变化。
+window.addEventListener('message', event => {
+  if (event.origin !== window.location.origin) return;
+  const msg = event.data;
+  if (!msg || msg.type !== 'vpp:twin-sync') return;
+  const p = msg.payload || {};
+  const soc = Number(p.storageSocPct);
+  window.__vppTwinSync = {
+    socPct: Number.isFinite(soc) ? Math.min(100, Math.max(0, soc)) : null,
+    planNo: typeof p.planNo === 'string' ? p.planNo.slice(0, 40) : '',
+    syncedAt: Number(p.syncedAt) || 0
+  };
+});

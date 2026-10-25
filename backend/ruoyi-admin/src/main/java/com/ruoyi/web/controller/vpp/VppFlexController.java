@@ -78,6 +78,10 @@ public class VppFlexController extends BaseController
     @PostMapping
     public AjaxResult add(@RequestBody VppFlexDeclaration decl)
     {
+        if (decl == null)
+        {
+            throw new ServiceException("申报内容不能为空");
+        }
         decl.setCreateBy(getUsername());
         return toAjax(flexService.saveDraft(decl));
     }

@@ -96,6 +96,13 @@
         where d.demand_id = #{demandId}
     </select>
 
+    <select id="selectDemandByIdForUpdate" parameterType="Long" resultMap="DemandResult">
+        select d.*, s.scheme_name
+        from vpp_gov_demand d
+        left join vpp_control_scheme s on s.scheme_id = d.scheme_id
+        where d.demand_id = #{demandId} for update
+    </select>
+
     <insert id="insertDemand" parameterType="VppGovDemand" useGeneratedKeys="true" keyProperty="demandId">
         insert into vpp_gov_demand(demand_no, title, trade_date, start_point, end_point, target_down_mw, scheme_id, status, remark, create_by, create_time)
         values(#{demandNo}, #{title}, #{tradeDate}, #{startPoint}, #{endPoint}, #{targetDownMw}, #{schemeId}, #{status}, #{remark}, #{createBy}, sysdate())

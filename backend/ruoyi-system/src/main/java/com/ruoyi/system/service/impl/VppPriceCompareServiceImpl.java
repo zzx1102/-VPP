@@ -22,6 +22,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import com.alibaba.fastjson2.JSON;
 import com.alibaba.fastjson2.JSONArray;
 import com.alibaba.fastjson2.JSONObject;
@@ -40,6 +41,7 @@ import com.ruoyi.system.service.support.ShanxiDayStat;
 import com.ruoyi.system.service.support.ShanxiPublicStatProvider;
 import com.ruoyi.system.service.support.ShanxiSpotCurveSimulator;
 import com.ruoyi.system.service.support.VppDeepSeekClient;
+import com.ruoyi.system.service.support.VppQWeatherClient;
 
 @Service
 public class VppPriceCompareServiceImpl implements IVppPriceCompareService
@@ -89,6 +91,10 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
     @Autowired
     private VppKbMapper kbMapper;
 
+    /** 国内数据源：和风天气；未配置 KEY 时自动回退 Open-Meteo */
+    @Autowired
+    private VppQWeatherClient qweather;
+
     private final HttpClient http = HttpClient.newBuilder()
         .connectTimeout(Duration.ofSeconds(4))
         .build();
@@ -136,6 +142,7 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public int forecastDay(LocalDate tradeDate, String city)
     {
         return forecastDay(tradeDate, city, true);
@@ -227,6 +234,43 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
         try
         {
             double[] latlon = cityLatLon(city);
+            // 和风 24h 预报只覆盖当前起未来 24 小时，因此仅接管「当天」的逐小时指数
+            if (qweather.enabled() && tradeDate.equals(LocalDate.now()))
+            {
+                JSONArray qwHourly = qweather.hourly24(latlon[1], latlon[0]);
+                if (qwHourly != null && !qwHourly.isEmpty())
+                {
+                    double base = basePrice();
+                    for (int i = 0; i < qwHourly.size(); i++)
+                    {
+                        JSONObject h = qwHourly.getJSONObject(i);
+                        // fxTime 形如 2026-10-24T10:00+08:00，取 T 后两位为小时
+                        String fxTime = h.getString("fxTime");
+                        int hour;
+                        try
+                        {
+                            hour = Integer.parseInt(fxTime.substring(11, 13));
+                        }
+                        catch (Exception ex)
+                        {
+                            continue;
+                        }
+                        if (hour < 0 || hour > 23)
+                        {
+                            continue;
+                        }
+                        double cloud = h.containsKey("cloud") ? h.getDoubleValue("cloud") : 50;
+                        // 和风免费版无辐射字段，用云量+时刻估算（W/m²）
+                        double rad = VppQWeatherClient.estimateHourlyRadiation(cloud, hour);
+                        Map<String, Double> impact = hourlyImpact(
+                            h.getDoubleValue("temp"), rad, h.getDoubleValue("windSpeed"),
+                            h.getDoubleValue("precip"), base);
+                        hourIndex[hour] = impact.get("priceIndex");
+                    }
+                    return hourIndex;
+                }
+                log.warn("qweather hourly24 empty city={}, fall back Open-Meteo", city);
+            }
             String url = "https://api.open-meteo.com/v1/forecast?latitude=" + latlon[0]
                 + "&longitude=" + latlon[1]
                 + "&hourly=temperature_2m,shortwave_radiation,wind_speed_10m,precipitation"
@@ -267,6 +311,7 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public Map<String, Object> compareDay(LocalDate tradeDate, String city)
     {
         String c = normalizeCity(city);
@@ -376,6 +421,7 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public Map<String, Object> reviewTonight(LocalDate tradeDate, String city)
     {
         LocalDate d = tradeDate != null ? tradeDate : latestActualDay();
@@ -644,6 +690,7 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public Map<String, Object> refreshDay(String tradeDate, String city)
     {
         LocalDate d = parseDay(tradeDate, latestActualDay());

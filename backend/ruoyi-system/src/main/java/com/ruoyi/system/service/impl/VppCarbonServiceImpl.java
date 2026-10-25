@@ -10,9 +10,11 @@ import java.util.List;
 import java.util.Map;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import com.ruoyi.common.exception.ServiceException;
 import com.ruoyi.common.utils.StringUtils;
 import com.ruoyi.system.mapper.VppLoadPointMapper;
 import com.ruoyi.system.service.IVppCarbonService;
+import com.ruoyi.system.service.support.VppCarbonFactor;
 
 /**
  * 碳排放中和测算（SIM）：
@@ -22,21 +24,38 @@ import com.ruoyi.system.service.IVppCarbonService;
 @Service
 public class VppCarbonServiceImpl implements IVppCarbonService
 {
-    /** 华北区域电网排放因子示意（教学用，可改） */
-    private static final BigDecimal DEFAULT_FACTOR = new BigDecimal("0.5703");
     /** 每棵树年吸收约 18 kg CO2 → 0.018 t */
     private static final BigDecimal TREE_TCO2 = new BigDecimal("0.018");
     private static final BigDecimal QUARTER = new BigDecimal("0.25");
     private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("yyyy-MM-dd");
 
+    private static LocalDate parseDate(String text)
+    {
+        try
+        {
+            return LocalDate.parse(text);
+        }
+        catch (Exception e)
+        {
+            throw new ServiceException("日期格式不正确，应为 yyyy-MM-dd");
+        }
+    }
+
     @Autowired
     private VppLoadPointMapper loadPointMapper;
+
+    /**
+     * 排放因子取全系统唯一入口（sys_config vpp.carbon.factor，缺省 0.5703）：
+     * 与调控成绩单共用同一个 Bean，保证碳排页和成绩单的 tCO2 完全对得上。
+     */
+    @Autowired
+    private VppCarbonFactor carbonFactor;
 
     @Override
     public Map<String, Object> summarize(String beginDate, String endDate, Long customerId, Long meterId)
     {
-        LocalDate end = StringUtils.isNotEmpty(endDate) ? LocalDate.parse(endDate) : LocalDate.now();
-        LocalDate begin = StringUtils.isNotEmpty(beginDate) ? LocalDate.parse(beginDate) : end.minusDays(6);
+        LocalDate end = StringUtils.isNotEmpty(endDate) ? parseDate(endDate) : LocalDate.now();
+        LocalDate begin = StringUtils.isNotEmpty(beginDate) ? parseDate(beginDate) : end.minusDays(6);
         if (begin.isAfter(end))
         {
             LocalDate tmp = begin;
@@ -45,7 +64,7 @@ public class VppCarbonServiceImpl implements IVppCarbonService
         }
         String b = begin.format(DAY);
         String e = end.format(DAY);
-        BigDecimal factor = DEFAULT_FACTOR;
+        BigDecimal factor = carbonFactor.factor();
 
         List<Map<String, Object>> rawMeters = loadPointMapper.selectCarbonByMeter(b, e, customerId, meterId);
         List<Map<String, Object>> rawDays = loadPointMapper.selectCarbonByDay(b, e, customerId, meterId);
@@ -109,22 +128,13 @@ public class VppCarbonServiceImpl implements IVppCarbonService
         {
             for (Map<String, Object> row : rawDays)
             {
-                BigDecimal sumActual = toBd(row.get("sumActualMw"));
-                BigDecimal sumAfter = toBd(row.get("sumAfterMw"));
+                // 与 byMeter 一致：非光伏调控后电量→排放；非光伏削减→减排；光伏实际→绿电
+                BigDecimal loadAfter = toBd(row.get("sumLoadAfterMw"));
+                BigDecimal loadCut = toBd(row.get("sumLoadCutMw"));
                 BigDecimal sumPv = toBd(row.get("sumPvMw"));
-                BigDecimal loadAfter = sumAfter.subtract(sumPv);
-                if (loadAfter.compareTo(BigDecimal.ZERO) < 0)
-                {
-                    loadAfter = sumAfter;
-                }
-                BigDecimal cut = sumActual.subtract(sumAfter).multiply(QUARTER);
-                if (cut.compareTo(BigDecimal.ZERO) < 0)
-                {
-                    cut = BigDecimal.ZERO;
-                }
                 BigDecimal emit = loadAfter.multiply(QUARTER).multiply(factor);
+                BigDecimal reduce = loadCut.multiply(QUARTER).multiply(factor);
                 BigDecimal green = sumPv.multiply(QUARTER).multiply(factor);
-                BigDecimal reduce = cut.multiply(factor);
 
                 Map<String, Object> d = new LinkedHashMap<>();
                 d.put("tradeDate", row.get("tradeDate"));

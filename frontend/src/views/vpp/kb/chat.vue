@@ -31,7 +31,12 @@
                 </el-form>
                 <div class="scheme-actions">
                   <el-button type="primary" size="small" :loading="confirming === i" @click="confirmDraft(m, i)">确认入库方案库</el-button>
+                  <!-- 赛题 P0：大模型要进入主链。草稿不只入库，还要能直接流向下游的调控需求 -->
+                  <el-button type="success" plain size="small" @click="applyToDemand(m.schemeDraft)">应用到电网调控需求</el-button>
                   <el-button size="small" @click="$router.push('/control/scheme')">打开方案库</el-button>
+                </div>
+                <div class="apply-note">
+                  大模型建议 → 人工确认：把草稿带入电网调控需求的新建表单（不会直接执行），需你在需求页核对后才是编制入库。
                 </div>
               </div>
               <div v-if="m.kbSaved" class="kb-saved">
@@ -89,6 +94,20 @@
           @click="ask(q)"
         >{{ q }}</el-button>
         <el-divider />
+        <!-- 侧边固定入口：尚未起草方案时置灰，并告诉用户下一步做什么 -->
+        <el-button
+          class="quick-btn draft-entry"
+          type="success"
+          plain
+          :disabled="!latestDraft"
+          @click="applyToDemand(latestDraft)"
+        >应用到电网调控需求</el-button>
+        <div class="apply-note">
+          {{ latestDraft
+            ? '大模型建议 → 人工确认：带入需求新建表单，人工核对后才编制入库。'
+            : '请先生成方案草稿：切到「生成调控方案」描述电网需求与资源情况。' }}
+        </div>
+        <el-divider />
         <el-button text type="primary" @click="$router.push('/ai/kb')">维护知识库</el-button>
         <el-button text type="primary" @click="$router.push('/ai/advice')">调控规则建议</el-button>
         <el-button text type="primary" @click="$router.push('/control/scheme')">调控方案库</el-button>
@@ -102,6 +121,7 @@ import { chatAssistant, draftScheme, confirmScheme } from '@/api/vpp/kb'
 
 const { proxy } = getCurrentInstance()
 const route = useRoute()
+const router = useRouter()
 const loading = ref(false)
 const confirming = ref(-1)
 const input = ref('')
@@ -140,6 +160,44 @@ const schemeAsks = [
   '午间光伏出力高、储能 SOC 充足，希望储能优先支撑下调',
   '充电站晚高峰有序充电限功率，配合商场公共区空调调温'
 ]
+
+/**
+ * 最近一条仍在编辑的草稿（已确认入库的会把 schemeDraft 置为 null）
+ * 侧边入口在没有任何草稿时会置灰并给出「请先生成方案草稿」的提示
+ */
+const latestDraft = computed(() => {
+  for (let i = messages.value.length - 1; i >= 0; i--) {
+    const d = messages.value[i].schemeDraft
+    if (d) return d
+  }
+  return null
+})
+
+/**
+ * 赛题 P0（大模型进入主链）：AI 起草的方案要能改变调控动作，而不是停在聊天记录里，
+ * 也不是让用户复制粘贴 JSON。这里用 URL 参数把草稿传给需求页（demand.vue 的 applyDraftQuery 接收）。
+ *
+ * 只传草稿里真实存在的字段：后端 VppKbServiceImpl.draftScheme 目前只产出
+ * schemeName / allocMode / description / summary / status，没有时段与目标 MW，
+ * 所以这两个字段缺失时一律不传，由调度员在需求页人工填写；将来后端补齐会自动带上。
+ */
+function applyToDemand(draft) {
+  if (!draft) return
+  const q = { from: 'kb-draft' }
+  if (draft.schemeName) q.schemeName = String(draft.schemeName).slice(0, 64)
+  if (draft.schemeName) q.title = String(draft.schemeName).slice(0, 100)
+  if (draft.allocMode) q.allocMode = String(draft.allocMode).trim().toUpperCase()
+  if (draft.summary || draft.description) q.summary = String(draft.summary || draft.description)
+  if (draft.schemeId != null && draft.schemeId !== '') q.schemeId = String(draft.schemeId)
+  // 以下字段当前草稿里没有，保持容错：后端一旦产出立刻生效
+  if (draft.startPoint != null) q.startPoint = String(draft.startPoint)
+  if (draft.endPoint != null) q.endPoint = String(draft.endPoint)
+  if (draft.startTime) q.startTime = String(draft.startTime)
+  if (draft.endTime) q.endTime = String(draft.endTime)
+  const tw = draft.targetMw != null ? draft.targetMw : draft.targetDownMw
+  if (tw != null) q.targetMw = String(tw)
+  router.push({ path: '/control/demand', query: q }).catch(() => {})
+}
 
 function sourceLabel(s) {
   if (!s) return ''
@@ -310,6 +368,14 @@ function confirmDraft(m, idx) {
 }
 .scheme-form :deep(.el-form-item) { margin-bottom: 8px; }
 .scheme-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+/* 跳转说明：明确「建议 → 人工确认」的边界，避免被当成自动执行 */
+.apply-note {
+  margin-top: 6px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--vpp-text-muted, #8fb7e6);
+}
+.draft-entry { margin-bottom: 4px !important; }
 .sources {
   margin-top: 8px;
   display: flex;

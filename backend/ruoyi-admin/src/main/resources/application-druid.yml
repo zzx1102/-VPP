@@ -6,10 +6,12 @@ spring:
         druid:
             # 主库数据源
             master:
-                # 远程 MySQL（Navicat 中 vpp 连接）：103.236.91.136:52617 / gatherenergy / 123456
-                url: jdbc:mysql://103.236.91.136:52617/gatherenergy?useUnicode=true&characterEncoding=utf8&zeroDateTimeBehavior=convertToNull&useSSL=false&serverTimezone=GMT%2B8&allowPublicKeyRetrieval=true
-                username: gatherenergy
-                password: 123456
+                # 主库连接信息统一由环境变量注入，禁止明文入库。
+                # 本地开发请设置环境变量 VPP_DB_URL / VPP_DB_USERNAME / VPP_DB_PASSWORD，
+                # 示例 url：jdbc:mysql://<host>:<port>/gatherenergy?useUnicode=true&characterEncoding=utf8&zeroDateTimeBehavior=convertToNull&useSSL=false&serverTimezone=GMT%2B8&allowPublicKeyRetrieval=true
+                url: ${VPP_DB_URL:}
+                username: ${VPP_DB_USERNAME:}
+                password: ${VPP_DB_PASSWORD:}
             # 从库数据源
             slave:
                 # 从数据源开关/默认关闭
@@ -43,13 +45,14 @@ spring:
             webStatFilter: 
                 enabled: true
             statViewServlet:
-                enabled: true
-                # 设置白名单，不填则允许所有访问
-                allow:
+                # 生产环境默认关闭；如需开启请设置 DRUID_STAT_ENABLED=true 并配置白名单与强口令
+                enabled: ${DRUID_STAT_ENABLED:false}
+                # 设置白名单，默认仅本机可访问
+                allow: ${DRUID_STAT_ALLOW:127.0.0.1}
                 url-pattern: /druid/*
                 # 控制台管理用户名和密码
-                login-username: ruoyi
-                login-password: 123456
+                login-username: ${DRUID_STAT_USERNAME:ruoyi}
+                login-password: ${DRUID_STAT_PASSWORD:}
             filter:
                 stat:
                     enabled: true

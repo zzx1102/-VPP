@@ -1,6 +1,7 @@
 package com.ruoyi.system.service;
 
 import java.util.List;
+import java.util.Map;
 import com.ruoyi.system.domain.VppControlExecution;
 import com.ruoyi.system.domain.VppControlPlan;
 import com.ruoyi.system.domain.VppControlPlanItem;
@@ -23,4 +24,7 @@ public interface IVppControlService
     int dispatchSim(Long planId, String username);
 
     List<VppControlExecution> selectExecutionList(VppControlExecution query);
+
+    /** 调控成绩单：计划概览 + 逐点执行 + 汇总 + 结算 + 碳减排 */
+    Map<String, Object> selectPlanReport(Long planId);
 }

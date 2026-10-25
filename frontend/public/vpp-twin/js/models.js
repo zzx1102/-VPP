@@ -94,9 +94,11 @@ function bladeMesh(length, width, color) {
 
 export const PORT_COLORS = { 'power-out': 0xdc2626, 'power-in': 0xea8600, 'data': 0x2563eb }
 function portMesh(type, x, y, z) {
+  // 半径从 0.12 缩到 0.062：设备整体放大了 1.45 倍后，0.12 的实心球比器件本身还抢眼，
+  // 每个器件上挂两颗大红球，画面像串了糖葫芦。缩小后仍是可点中的目标（raycast 用同一球体）。
   const m = new THREE.Mesh(
-    new THREE.SphereGeometry(0.12, 16, 16),
-    new THREE.MeshBasicMaterial({ color: PORT_COLORS[type], transparent: true, opacity: 0.94 })
+    new THREE.SphereGeometry(0.062, 14, 14),
+    new THREE.MeshBasicMaterial({ color: PORT_COLORS[type], transparent: true, opacity: 0.9 })
   )
   m.position.set(x, y, z)
   m.userData.portType = type
@@ -179,7 +181,12 @@ function buildPV() {
   for (const z of [-0.59, 0.59]) panel.add(box(1.8, 0.05, 0.025, 0xcbd5e1, 0, 0.055, z, METAL))
   // 背板：深色阳极氧化铝，与正面电池片形成层次
   panel.add(box(1.76, 0.012, 1.16, 0x1e293b, 0, -0.042, 0, DARK))
-  panel.rotation.x = -Math.PI / 6
+  // 倾斜方向的符号原来是反的：-PI/6 让面板法线指向 -Z（后上方），而支腿是
+  // "后高前矮"（-Z 侧 0.805、+Z 侧 0.365），于是面板一头扎进后支腿里、
+  // 电池片面朝后完全背对镜头，远看只剩三个白色 A 形脚手架。
+  // 改成 +PI/6 后：法线朝 +Z 上方正对相机，且 -Z 边缘抬高 0.6+0.3=0.9 正好落在
+  // 后支腿顶端 0.805 附近、+Z 边缘 0.3 落在前支腿 0.365 附近，支架与面板自然咬合。
+  panel.rotation.x = Math.PI / 6
   panel.position.y = 0.6
   g.add(panel)
   for (const x of [-0.6, 0.6]) {
@@ -624,20 +631,22 @@ export function createComponentModel(defId, customName) {
   const group = built.group
   const bounds = new THREE.Box3().setFromObject(group)
   const size = bounds.getSize(new THREE.Vector3())
-  const radius = Math.max(0.45, Math.max(size.x, size.z) * 0.62)
+  // 半径系数从 0.62 收到 0.5：原来阴影直径比设备本身还宽一圈，
+  // 远看不是"影子"而是地上摊了一块青蓝色水渍。
+  const radius = Math.max(0.36, Math.max(size.x, size.z) * 0.44)
   // 接触阴影 + 底座光晕：让设备真正“坐”在沙盘上，而不是浮着
-  const shade = contactShadow(radius, 0.46, 0.016)
+  const shade = contactShadow(radius, 0.36, 0.016)
   shade.position.x = (bounds.min.x + bounds.max.x) / 2
   shade.position.z = (bounds.min.z + bounds.max.z) / 2
   group.add(shade)
-  const pad = glowPad(radius * 0.9, 0x2f9fd0, 0.16, 0.02)
+  const pad = glowPad(radius * 0.5, 0x2f88b4, 0.07, 0.02)
   pad.position.x = shade.position.x
   pad.position.z = shade.position.z
   group.add(pad)
   const ports = def.ports.map(p => portMesh(p.type, ...p.pos))
   ports.forEach(p => group.add(p))
   const label = makeLabel(def.name)
-  label.position.set(0, Math.max(bounds.max.y + 0.27, 0.55), 0)
+  label.position.set(0, Math.max(bounds.max.y + 0.32, 0.58), 0)
   group.add(label)
   group.userData.defId = defId
   return { group, def, ports, anim: built.anim || null, label }

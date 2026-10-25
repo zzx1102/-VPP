@@ -4,6 +4,7 @@ import java.util.Date;
 import java.util.List;
 import java.util.Set;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -47,6 +48,10 @@ public class SysLoginController
     @Autowired
     private ISysConfigService configService;
 
+    /** 演示模式（只读）开关，随 getInfo 下发给前端，用于隐藏删除类按钮 */
+    @Value("${vpp.demo.read-only:false}")
+    private boolean demoReadOnly;
+
     /**
      * 登录方法
      * 
@@ -87,6 +92,7 @@ public class SysLoginController
         ajax.put("user", user);
         ajax.put("roles", roles);
         ajax.put("permissions", permissions);
+        ajax.put("demoReadOnly", demoReadOnly);
         ajax.put("pwdChrtype", getSysAccountChrtype());
         ajax.put("isDefaultModifyPwd", initPasswordIsModify(user.getPwdUpdateDate()));
         ajax.put("isPasswordExpired", passwordIsExpiration(user.getPwdUpdateDate()));

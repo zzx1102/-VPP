@@ -12,7 +12,8 @@
       <header class="m-header">
         <div class="m-header-wrap">
           <div class="m-header-title">聚能云枢 · 虚拟电厂运营驾驶舱</div>
-          <div class="m-header-subtext">VPP Operations Visualization Platform</div>
+          <!-- 统一命名案例：全文只用「太原某商业综合体虚拟电厂」这一个场景 -->
+          <div class="m-header-subtext">太原某商业综合体虚拟电厂 · 中央空调 / 储能 / 充电站 / 屋顶光伏</div>
         </div>
         <div class="m-header-left">
           <span class="status-dot" title="在线"></span>
@@ -27,6 +28,17 @@
           <button class="fs-btn ghost" @click="goBackend('/resource/customer')">退出</button>
         </div>
       </header>
+
+      <!-- P0 边界声明：演示口径说清楚，避免把仿真说成实测。关过一次本会话内不再出现 -->
+      <div v-if="scopeTipVisible" class="scope-tip-wrap">
+        <el-alert
+          type="info"
+          show-icon
+          closable
+          @close="closeScopeTip"
+          title="演示说明：本系统的负荷与执行结果为仿真闭环；电价形态依据山西电力交易公开日统计生成，非现场出清数据；碳排放采用可配置的区域电网排放因子（当前 0.5703 tCO₂/MWh）做教学测算，可替换为地方公布值。"
+        />
+      </div>
 
       <main class="body">
         <section class="col left left-wrap">
@@ -321,6 +333,17 @@ let pieChart, mapChart, capChart
 let timer = null
 const nowText = ref('')
 const isFull = ref(false)
+
+/** 演示口径提示的存储键：关掉后在本次会话内不再出现，避免反复遮挡演示画面 */
+const SCOPE_TIP_KEY = 'vpp.cockpit.scopeTipClosed'
+const scopeTipVisible = ref(readScopeTip())
+function readScopeTip() {
+  try { return sessionStorage.getItem(SCOPE_TIP_KEY) !== '1' } catch (e) { return true }
+}
+function closeScopeTip() {
+  scopeTipVisible.value = false
+  try { sessionStorage.setItem(SCOPE_TIP_KEY, '1') } catch (e) { /* 隐私模式下忽略 */ }
+}
 const activeSite = ref('工业负荷')
 const activeCluster = ref(null)
 const cityClusters = ref([])
@@ -387,13 +410,13 @@ const aggMw = ref('3.60')
 const planCnt = ref(12)
 const okRate = ref(96)
 
-const tickers = [
+const tickers = ref([
   '工业负荷 18:00–21:00 可调窗口开启，申报 1.25 MW',
   '分布式光伏今日发电完成率 92%，并网正常',
   '储能电站 SOC 68%，可支撑约 45 分钟快速响应',
   '充电设施有序充电执行中，响应率 94%',
   '本月净收益较上月回升，详情见收益测算模块'
-]
+])
 
 const typeMeta = {
   LOAD: { label: '负荷资源', short: '负', bg: 'linear-gradient(145deg,#0a2a48 0%,#1a6fa8 55%,#164a8a 100%)' },
@@ -792,10 +815,10 @@ const benefits = ref([
 ])
 
 const kpiStrip = ref([
-  { label: '在线户号', value: '48', unit: '个' },
-  { label: '聚合容量', value: '3.60', unit: 'MW' },
-  { label: '今日削减', value: '1.28', unit: '千kWh' },
-  { label: '执行成功率', value: '96', unit: '%' }
+  { label: '在线户号', value: '-', unit: '个' },
+  { label: '聚合容量', value: '-', unit: 'MW' },
+  { label: '今日削减', value: '-', unit: '千kWh' },
+  { label: '执行成功率', value: '-', unit: '%' }
 ])
 
 const typeMap = { LOAD: '负荷资源', PV: '电源资源', STORAGE: '储能资源', CHARGE: '复合聚合' }
@@ -1458,7 +1481,7 @@ function loadData() {
       { name: '可调容量占比', value: String(green), unit: '%', icon: 'i4', bar: green + '%' }
     ]
 
-    tickers.splice(0, tickers.length,
+    tickers.value.splice(0, tickers.value.length,
       '聚合容量 ' + num(s.aggregateMw).toFixed(2) + ' MW · 今日计划 ' + num(s.todayPlanCount) + ' · 成功率 ' + num(s.todaySuccessRate).toFixed(0) + '%',
       '在线户号 ' + num(s.meterCount) + '，聚合容量 ' + num(s.aggregateMw).toFixed(2) + ' MW',
       '今日调控计划 ' + num(s.todayPlanCount) + ' 项，执行成功率 ' + num(s.todaySuccessRate).toFixed(0) + '%',
@@ -1629,12 +1652,32 @@ onBeforeUnmount(() => {
 }
 .m-header-subtext {
   opacity: 0.64;
-  font-size: 16px;
-  letter-spacing: 3px;
-  font-family: "D-DIN", sans-serif;
+  font-size: 15px;
+  letter-spacing: 1px;
+  white-space: nowrap;
+  font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
   color: rgba(196, 243, 254, 1);
   margin-top: 2px;
 }
+/* 顶部演示口径提示：按常规文档流插入，只压缩主体高度，不覆盖 KPI 卡片 */
+.scope-tip-wrap {
+  position: relative;
+  z-index: 6;
+  flex-shrink: 0;
+  padding: 0 28px;
+  margin-bottom: 6px;
+}
+.scope-tip-wrap :deep(.el-alert) {
+  border-radius: 10px;
+  background: rgba(10, 32, 60, 0.72);
+  border: 1px solid rgba(48, 220, 255, 0.4);
+}
+.scope-tip-wrap :deep(.el-alert__title) {
+  font-size: 15px;
+  line-height: 1.55;
+  color: #cfeaff;
+}
+.scope-tip-wrap :deep(.el-alert__description) { color: #cfeaff; }
 .m-header-left,
 .m-header-right {
   position: absolute;

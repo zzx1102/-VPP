@@ -364,6 +364,22 @@ html.dark .app-breadcrumb.el-breadcrumb .el-breadcrumb__inner a:hover {
   font-weight: 600;
 }
 
+/* 口径提示小圆标：悬停解释「点位达成率 / 目标达成率」的统计口径 */
+.vpp-page .kpi-tip {
+  display: inline-block;
+  margin-left: 4px;
+  width: 13px;
+  height: 13px;
+  line-height: 13px;
+  text-align: center;
+  border-radius: 50%;
+  border: 1px solid rgba(58, 160, 216, 0.45);
+  color: var(--vpp-text-muted);
+  font-size: 10px;
+  font-weight: 400;
+  cursor: help;
+}
+
 .vpp-page .kpi-value span,
 .vpp-page .kpi-value.small {
   font-size: 12px;
