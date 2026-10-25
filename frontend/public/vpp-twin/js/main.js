@@ -10,7 +10,16 @@ import { createGround } from './ground.js';
 import { createWorkbench } from './workbench.js';
 import { createConnectionVisual, makeCurve as buildConnectionCurve, createPreviewLine } from './connections.js';
 import { createPostFX } from './postfx.js';
-import { dispatchFanLive, dispatchRelayLive, dispatchRgbLive, RGB_LABELS } from './live-dispatch.js';
+import {
+  dispatchFanLive,
+  dispatchRelayLive,
+  dispatchRgbLive,
+  fetchDeviceStatus,
+  formatOledMirror,
+  RGB_LABELS,
+} from './live-dispatch.js';
+
+let oledPollTimer = null;
 
 // ---------------- 基础场景 ----------------
 const viewport = document.getElementById('viewport');
@@ -679,7 +688,7 @@ function renderDetail() {
   if (c.defId === 'rgb') {
     const liveText = c.state.liveStatus || '未下发'
     html += `<div class="d-section">📡 下发到真实设备</div>
-      <p class="connection-help">通过 MQTT 主题 <b>vpp/cmd</b> 控制现场 ESP32，OLED 同步显示颜色。</p>
+      <p class="connection-help">通过 MQTT 主题 <b>vpp/cmd</b> 控制现场 ESP32。下方「PWM 功率调节」松手后按当前颜色调亮度（如 red:80）。</p>
       <div class="live-rgb-actions">
         <button class="btn live-rgb-btn live-rgb-red" data-live-color="red" type="button">红灯</button>
         <button class="btn live-rgb-btn live-rgb-yellow" data-live-color="yellow" type="button">黄灯</button>
@@ -691,19 +700,22 @@ function renderDetail() {
 
   if (c.defId === 'fan' || c.defId === 'ghFan') {
     const liveText = c.state.liveStatus || '未下发';
-    const liveSpeed = Math.round(c.state.liveSpeed ?? c.state.level * 100);
     html += `<div class="d-section">📡 下发到真实设备</div>
-      <p class="connection-help">通过 MQTT 主题 <b>vpp/cmd</b> 控制现场 ESP32 风扇转速。</p>
-      <div class="switch-row"><span>现场风扇转速</span></div>
-      <input type="range" id="d-live-fan-speed" min="0" max="100" value="${liveSpeed}">
-      <div class="range-val" id="d-live-fan-speed-val">${liveSpeed}%</div>
+      <p class="connection-help">通过 MQTT 主题 <b>vpp/cmd</b> 控制现场 ESP32 风扇转速。下方「PWM 功率调节」松手后自动下发。</p>
       <div class="live-rgb-actions">
         <button class="btn live-rgb-btn" data-live-fan-speed="0" type="button">停</button>
         <button class="btn live-rgb-btn" data-live-fan-speed="50" type="button">50%</button>
         <button class="btn live-rgb-btn" data-live-fan-speed="100" type="button">全速</button>
-        <button class="btn live-rgb-btn" id="d-live-fan-send" type="button">下发转速</button>
       </div>
       <div class="live-dispatch-status" id="d-live-status">${liveText}</div>`;
+  }
+
+  if (c.defId === 'oled') {
+    html += `<div class="d-section">🖥 现场 OLED 同步</div>
+      <p class="connection-help">订阅设备 <b>vpp/status</b> 上报，内容与现场 0.96 寸屏一致（每 3 秒刷新）。</p>
+      <pre class="oled-mirror-screen" id="d-oled-mirror">加载中...</pre>
+      <button class="btn" id="d-oled-refresh" type="button">立即刷新</button>
+      <div class="live-dispatch-status" id="d-oled-sync-status">等待同步</div>`;
   }
 
   if (c.defId === 'relay') {
@@ -783,72 +795,182 @@ function renderDetail() {
   bindLiveRgbControls(c);
   bindLiveFanControls(c);
   bindLiveRelayControls(c);
+  bindLiveOledMirror(c);
 }
 
-function applyLiveRgbState(comp, color) {
+function bindLiveOledMirror(comp) {
+  if (oledPollTimer) {
+    clearInterval(oledPollTimer);
+    oledPollTimer = null;
+  }
+  if (comp.defId !== 'oled') return;
+
+  const mirrorEl = document.getElementById('d-oled-mirror');
+  const statusEl = document.getElementById('d-oled-sync-status');
+  const refreshBtn = document.getElementById('d-oled-refresh');
+
+  const refresh = async () => {
+    if (refreshBtn) refreshBtn.disabled = true;
+    if (statusEl) statusEl.textContent = '正在同步...';
+    try {
+      await fetchDeviceStatus();
+      if (mirrorEl) mirrorEl.textContent = formatOledMirror();
+      if (statusEl) statusEl.textContent = '已同步现场状态';
+    } catch (error) {
+      if (mirrorEl) mirrorEl.textContent = formatOledMirror();
+      if (statusEl) statusEl.textContent = `同步失败：${error.message}`;
+    } finally {
+      if (refreshBtn) refreshBtn.disabled = false;
+    }
+  };
+
+  if (refreshBtn) refreshBtn.onclick = refresh;
+  refresh();
+  oledPollTimer = setInterval(refresh, 3000);
+}
+
+function applyLiveRgbState(comp, color, brightnessPercent) {
   comp.state.liveColor = color;
   comp.state.on = color !== 'off';
-  if (color === 'red') comp.state.level = 0.9;
-  else if (color === 'yellow') comp.state.level = 0.65;
-  else if (color === 'green') comp.state.level = 0.35;
-  else comp.state.level = 0;
+  if (brightnessPercent != null) {
+    comp.state.liveBrightness = brightnessPercent;
+    comp.state.level = brightnessPercent / 100;
+  } else if (color === 'off') {
+    comp.state.liveBrightness = 0;
+    comp.state.level = 0;
+  } else if (comp.state.liveBrightness == null) {
+    comp.state.liveBrightness = 100;
+    comp.state.level = 1;
+  }
 }
 
 function bindLiveRgbControls(comp) {
   if (comp.defId !== 'rgb') return;
-  document.querySelectorAll('[data-live-color]').forEach(btn => {
+  const levelEl = document.getElementById('d-level');
+  const levelValEl = document.getElementById('d-level-val');
+  const onEl = document.getElementById('d-on');
+  const colorButtons = [...document.querySelectorAll('[data-live-color]')];
+
+  const currentBrightness = () => {
+    if (levelEl) return Math.max(0, Math.min(100, Math.round(Number(levelEl.value) || 0)));
+    return Math.round((comp.state.liveBrightness ?? comp.state.level * 100) || 100);
+  };
+
+  const setBrightness = value => {
+    const normalized = Math.max(0, Math.min(100, Math.round(Number(value) || 0)));
+    if (levelEl) levelEl.value = normalized;
+    if (levelValEl) levelValEl.textContent = `${normalized}%`;
+    comp.state.level = normalized / 100;
+    comp.state.liveBrightness = normalized;
+    comp.state.on = normalized > 0 && comp.state.liveColor && comp.state.liveColor !== 'off';
+    if (onEl) onEl.checked = comp.state.on;
+    return normalized;
+  };
+
+  const dispatchColor = async (color, brightness) => {
+    const statusEl = document.getElementById('d-live-status');
+    colorButtons.forEach(btn => { btn.disabled = true; });
+    if (levelEl) levelEl.disabled = true;
+    if (onEl) onEl.disabled = true;
+    const label = color === 'off'
+      ? RGB_LABELS.off
+      : `${RGB_LABELS[color] || color} ${brightness}%`;
+    if (statusEl) statusEl.textContent = `正在下发${label}...`;
+    try {
+      const res = await dispatchRgbLive(color, color === 'off' ? null : brightness);
+      applyLiveRgbState(comp, color, color === 'off' ? 0 : brightness);
+      comp.state.liveStatus = color === 'off'
+        ? `已下发 ${RGB_LABELS.off}`
+        : `已下发 ${RGB_LABELS[color] || color} ${brightness}%`;
+      if (statusEl) statusEl.textContent = comp.state.liveStatus;
+      toast(`📡 ${res.msg || comp.state.liveStatus}`);
+      return res;
+    } catch (error) {
+      comp.state.liveStatus = `下发失败：${error.message}`;
+      if (statusEl) statusEl.textContent = comp.state.liveStatus;
+      toast(`⚠️ ${error.message}`);
+      throw error;
+    } finally {
+      colorButtons.forEach(btn => { btn.disabled = false; });
+      if (levelEl) levelEl.disabled = false;
+      if (onEl) onEl.disabled = false;
+    }
+  };
+
+  colorButtons.forEach(btn => {
     btn.onclick = async () => {
       const color = btn.dataset.liveColor;
-      const statusEl = document.getElementById('d-live-status');
-      btn.disabled = true;
-      if (statusEl) statusEl.textContent = `正在下发${RGB_LABELS[color] || color}...`;
-      try {
-        const res = await dispatchRgbLive(color);
-        applyLiveRgbState(comp, color);
-        comp.state.liveStatus = `已下发 ${RGB_LABELS[color] || color}`;
-        if (statusEl) statusEl.textContent = comp.state.liveStatus;
-        toast(`📡 ${res.msg || `已下发${RGB_LABELS[color]}`}`);
-      } catch (error) {
-        comp.state.liveStatus = `下发失败：${error.message}`;
-        if (statusEl) statusEl.textContent = comp.state.liveStatus;
-        toast(`⚠️ ${error.message}`);
-      } finally {
-        btn.disabled = false;
+      if (color === 'off') {
+        await dispatchColor('off', 0);
+        return;
       }
+      const brightness = currentBrightness() || 100;
+      setBrightness(brightness);
+      await dispatchColor(color, brightness);
     };
   });
+
+  if (levelEl) {
+    levelEl.oninput = event => setBrightness(event.target.value);
+    levelEl.onchange = async event => {
+      const brightness = setBrightness(event.target.value);
+      const color = comp.state.liveColor;
+      if (!color || color === 'off') {
+        toast('请先点选红/黄/绿灯，再调亮度');
+        return;
+      }
+      if (brightness === 0) {
+        await dispatchColor('off', 0);
+        return;
+      }
+      await dispatchColor(color, brightness);
+    };
+  }
+
+  if (onEl) {
+    onEl.onchange = async ev => {
+      if (!ev.target.checked) {
+        await dispatchColor('off', 0);
+        return;
+      }
+      const color = comp.state.liveColor && comp.state.liveColor !== 'off'
+        ? comp.state.liveColor
+        : 'red';
+      const brightness = currentBrightness() || 100;
+      setBrightness(brightness);
+      await dispatchColor(color, brightness);
+    };
+  }
 }
 
 function bindLiveFanControls(comp) {
   if (comp.defId !== 'fan' && comp.defId !== 'ghFan') return;
-  const speedEl = document.getElementById('d-live-fan-speed');
-  const speedValueEl = document.getElementById('d-live-fan-speed-val');
-  const sendBtn = document.getElementById('d-live-fan-send');
-  const buttons = [...document.querySelectorAll('[data-live-fan-speed]'), sendBtn].filter(Boolean);
+  const levelEl = document.getElementById('d-level');
+  const levelValEl = document.getElementById('d-level-val');
+  const onEl = document.getElementById('d-on');
+  const buttons = [...document.querySelectorAll('[data-live-fan-speed]')];
 
   const setSpeed = speed => {
     const normalized = Math.max(0, Math.min(100, Math.round(Number(speed) || 0)));
-    speedEl.value = normalized;
-    speedValueEl.textContent = `${normalized}%`;
+    if (levelEl) levelEl.value = normalized;
+    if (levelValEl) levelValEl.textContent = `${normalized}%`;
+    comp.state.level = normalized / 100;
+    comp.state.on = normalized > 0;
+    if (onEl) onEl.checked = comp.state.on;
     return normalized;
   };
+
   const dispatchSpeed = async speed => {
     const normalized = setSpeed(speed);
     const statusEl = document.getElementById('d-live-status');
     buttons.forEach(btn => { btn.disabled = true; });
+    if (levelEl) levelEl.disabled = true;
+    if (onEl) onEl.disabled = true;
     if (statusEl) statusEl.textContent = `正在下发风扇转速 ${normalized}%...`;
     try {
       const res = await dispatchFanLive(normalized);
       comp.state.liveSpeed = normalized;
-      comp.state.level = normalized / 100;
-      comp.state.on = normalized > 0;
       comp.state.liveStatus = `已下发 风扇 ${normalized}%`;
-      const localLevelEl = document.getElementById('d-level');
-      const localLevelValueEl = document.getElementById('d-level-val');
-      const localOnEl = document.getElementById('d-on');
-      if (localLevelEl) localLevelEl.value = normalized;
-      if (localLevelValueEl) localLevelValueEl.textContent = `${normalized}%`;
-      if (localOnEl) localOnEl.checked = comp.state.on;
       if (statusEl) statusEl.textContent = comp.state.liveStatus;
       toast(`📡 ${res.msg || `已下发风扇转速 ${normalized}%`}`);
     } catch (error) {
@@ -857,14 +979,29 @@ function bindLiveFanControls(comp) {
       toast(`⚠️ ${error.message}`);
     } finally {
       buttons.forEach(btn => { btn.disabled = false; });
+      if (levelEl) levelEl.disabled = false;
+      if (onEl) onEl.disabled = false;
     }
   };
 
-  speedEl.oninput = event => setSpeed(event.target.value);
   document.querySelectorAll('[data-live-fan-speed]').forEach(btn => {
     btn.onclick = () => dispatchSpeed(btn.dataset.liveFanSpeed);
   });
-  sendBtn.onclick = () => dispatchSpeed(speedEl.value);
+
+  if (levelEl) {
+    levelEl.oninput = event => setSpeed(event.target.value);
+    levelEl.onchange = event => dispatchSpeed(event.target.value);
+  }
+  if (onEl) {
+    onEl.onchange = async ev => {
+      if (ev.target.checked) {
+        const speed = levelEl ? levelEl.value : Math.round(comp.state.level * 100);
+        await dispatchSpeed(speed);
+      } else {
+        await dispatchSpeed(0);
+      }
+    };
+  }
 }
 
 function bindLiveRelayControls(comp) {

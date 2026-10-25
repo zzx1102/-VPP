@@ -13,6 +13,7 @@ public class VppMqttProperties
     private String username = "";
     private String password = "";
     private String cmdTopic = "vpp/cmd";
+    private String statusTopic = "vpp/status";
     private int connectTimeoutSec = 10;
 
     public boolean isEnabled()
@@ -73,6 +74,16 @@ public class VppMqttProperties
     public void setCmdTopic(String cmdTopic)
     {
         this.cmdTopic = cmdTopic;
+    }
+
+    public String getStatusTopic()
+    {
+        return statusTopic;
+    }
+
+    public void setStatusTopic(String statusTopic)
+    {
+        this.statusTopic = statusTopic;
     }
 
     public int getConnectTimeoutSec()

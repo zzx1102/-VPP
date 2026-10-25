@@ -10,41 +10,63 @@ import org.eclipse.paho.client.mqttv3.MqttMessage;
 import org.eclipse.paho.client.mqttv3.persist.MemoryPersistence;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.stereotype.Service;
-import jakarta.annotation.PostConstruct;
-import org.springframework.web.server.ResponseStatusException;
 import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
 import com.ruoyi.web.config.VppMqttProperties;
+import jakarta.annotation.PostConstruct;
+import jakarta.annotation.PreDestroy;
 
 @Service
-public class VppMqttPublisher
+public class VppMqttService
 {
-    private static final Logger log = LoggerFactory.getLogger(VppMqttPublisher.class);
+    private static final Logger log = LoggerFactory.getLogger(VppMqttService.class);
     private static final Set<String> RGB_COMMANDS = Set.of("red", "yellow", "green", "off");
 
     private final VppMqttProperties properties;
+    private final VppMqttStatusCache statusCache;
     private final Object clientLock = new Object();
     private MqttClient client;
 
-    public VppMqttPublisher(VppMqttProperties properties)
+    public VppMqttService(VppMqttProperties properties, VppMqttStatusCache statusCache)
     {
         this.properties = properties;
+        this.statusCache = statusCache;
     }
 
     @PostConstruct
-    public void logBrokerConfig()
+    public void connectAndSubscribe()
     {
         if (!properties.isEnabled())
         {
-            log.warn("VPP MQTT dispatch is disabled");
+            log.warn("VPP MQTT is disabled");
             return;
         }
-        log.info("VPP MQTT dispatch broker={}", buildBrokerUri());
+        synchronized (clientLock)
+        {
+            try
+            {
+                ensureConnected();
+                log.info("VPP MQTT connected broker={}, cmdTopic={}, statusTopic={}",
+                        buildBrokerUri(), properties.getCmdTopic(), properties.getStatusTopic());
+            }
+            catch (MqttException exception)
+            {
+                log.error("VPP MQTT connect failed, broker={}, reason={}",
+                        buildBrokerUri(), exception.getMessage());
+            }
+        }
     }
 
-    public String publishRgbCommand(String color)
+    @PreDestroy
+    public void shutdown()
     {
-        String command = normalizeColor(color);
+        disconnectQuietly();
+    }
+
+    public String publishRgbCommand(String color, Integer brightness)
+    {
+        String command = buildRgbCommand(normalizeColor(color), brightness);
         publish(properties.getCmdTopic(), command);
         return command;
     }
@@ -95,6 +117,24 @@ public class VppMqttPublisher
         }
     }
 
+    private String buildRgbCommand(String color, Integer brightness)
+    {
+        if ("off".equals(color) || brightness == null)
+        {
+            return color;
+        }
+        int level = brightness;
+        if (level < 0 || level > 100)
+        {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "RGB brightness must be between 0 and 100");
+        }
+        if (level >= 100)
+        {
+            return color;
+        }
+        return color + ":" + level;
+    }
+
     private String normalizeColor(String color)
     {
         if (color == null)
@@ -120,7 +160,7 @@ public class VppMqttPublisher
         String clientId = "vpp-platform-" + UUID.randomUUID();
         client = new MqttClient(buildBrokerUri(), clientId, new MemoryPersistence());
         MqttConnectOptions options = new MqttConnectOptions();
-        options.setAutomaticReconnect(false);
+        options.setAutomaticReconnect(true);
         options.setCleanSession(true);
         options.setConnectionTimeout(properties.getConnectTimeoutSec());
         if (properties.getUsername() != null && !properties.getUsername().isBlank())
@@ -129,6 +169,12 @@ public class VppMqttPublisher
             options.setPassword(properties.getPassword().toCharArray());
         }
         client.connect(options);
+        client.subscribe(properties.getStatusTopic(), 0, (topic, message) -> {
+            String payload = new String(message.getPayload(), StandardCharsets.UTF_8);
+            statusCache.update(payload);
+            log.debug("VPP status updated topic={} payload={}", topic, payload);
+        });
+        log.info("VPP MQTT subscribed to {}", properties.getStatusTopic());
     }
 
     private String buildBrokerUri()

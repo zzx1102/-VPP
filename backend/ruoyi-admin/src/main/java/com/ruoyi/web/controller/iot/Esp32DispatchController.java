@@ -18,7 +18,8 @@ import com.ruoyi.common.core.controller.BaseController;
 import com.ruoyi.common.core.domain.AjaxResult;
 import com.ruoyi.common.enums.BusinessType;
 import com.ruoyi.web.config.VppMqttProperties;
-import com.ruoyi.web.service.VppMqttPublisher;
+import com.ruoyi.web.service.VppMqttService;
+import com.ruoyi.web.service.VppMqttStatusCache;
 
 /** Live MQTT dispatch from the VPP platform to ESP32 demo hardware. */
 @Validated
@@ -26,13 +27,16 @@ import com.ruoyi.web.service.VppMqttPublisher;
 @RequestMapping("/iot/dispatch")
 public class Esp32DispatchController extends BaseController
 {
-    private final VppMqttPublisher mqttPublisher;
+    private final VppMqttService mqttService;
     private final VppMqttProperties mqttProperties;
+    private final VppMqttStatusCache statusCache;
 
-    public Esp32DispatchController(VppMqttPublisher mqttPublisher, VppMqttProperties mqttProperties)
+    public Esp32DispatchController(VppMqttService mqttService, VppMqttProperties mqttProperties,
+            VppMqttStatusCache statusCache)
     {
-        this.mqttPublisher = mqttPublisher;
+        this.mqttService = mqttService;
         this.mqttProperties = mqttProperties;
+        this.statusCache = statusCache;
     }
 
     @PreAuthorize("@ss.hasPermi('vpp:plan:dispatch')")
@@ -41,7 +45,15 @@ public class Esp32DispatchController extends BaseController
     {
         return success("broker=" + mqttProperties.getBroker() + ":" + mqttProperties.getPort()
                 + ", topic=" + mqttProperties.getCmdTopic()
+                + ", statusTopic=" + mqttProperties.getStatusTopic()
                 + ", enabled=" + mqttProperties.isEnabled());
+    }
+
+    @PreAuthorize("@ss.hasPermi('vpp:plan:dispatch')")
+    @GetMapping("/device-status")
+    public AjaxResult deviceStatus()
+    {
+        return success(statusCache.getSnapshot());
     }
 
     @PreAuthorize("@ss.hasPermi('vpp:plan:dispatch')")
@@ -49,7 +61,7 @@ public class Esp32DispatchController extends BaseController
     @PostMapping("/rgb")
     public AjaxResult dispatchRgb(@Valid @RequestBody RgbDispatchRequest request)
     {
-        String command = mqttPublisher.publishRgbCommand(request.color);
+        String command = mqttService.publishRgbCommand(request.color, request.brightness);
         return success("dispatched " + command + " to " + mqttProperties.getCmdTopic());
     }
 
@@ -58,7 +70,7 @@ public class Esp32DispatchController extends BaseController
     @PostMapping("/fan")
     public AjaxResult dispatchFan(@Valid @RequestBody FanDispatchRequest request)
     {
-        String command = mqttPublisher.publishFanCommand(request.speed);
+        String command = mqttService.publishFanCommand(request.speed);
         return success("dispatched " + command + " to " + mqttProperties.getCmdTopic());
     }
 
@@ -67,7 +79,7 @@ public class Esp32DispatchController extends BaseController
     @PostMapping("/relay")
     public AjaxResult dispatchRelay(@Valid @RequestBody RelayDispatchRequest request)
     {
-        String command = mqttPublisher.publishRelayCommand(request.on);
+        String command = mqttService.publishRelayCommand(request.on);
         return success("dispatched " + command + " to " + mqttProperties.getCmdTopic());
     }
 
@@ -76,6 +88,10 @@ public class Esp32DispatchController extends BaseController
         @NotBlank
         @Pattern(regexp = "(?i)red|yellow|green|off")
         public String color;
+
+        @Min(0)
+        @Max(100)
+        public Integer brightness;
     }
 
     public static class FanDispatchRequest
