@@ -4,13 +4,24 @@ import { SiteSimulation } from './site-simulation.js'
 import { createSiteInteraction } from './site-interaction.js'
 
 const viewport = document.getElementById('site-viewport')
-const scene = new THREE.Scene(); scene.background = new THREE.Color(0xe9f0ee); scene.fog = new THREE.Fog(0xe9f0ee, 28, 70)
+
+// 嵌在沙盘外壳里时，顶栏右上角要留给外层「户号切换」；独立打开时不白留那 320px
+if (window.parent && window.parent !== window) document.body.classList.add('is-embedded')
+
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0xe5ecea); scene.fog = new THREE.Fog(0xe5ecea, 34, 88)
 const camera = new THREE.PerspectiveCamera(45, viewport.clientWidth / viewport.clientHeight, .1, 140); camera.position.set(17, 16, 21)
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' }); renderer.setPixelRatio(Math.min(devicePixelRatio, 1.65)); renderer.setSize(viewport.clientWidth, viewport.clientHeight); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.outputColorSpace = THREE.SRGBColorSpace; viewport.appendChild(renderer.domElement)
 
-scene.add(new THREE.HemisphereLight(0xf8fffc, 0x718489, 2.0))
-const sun = new THREE.DirectionalLight(0xffffff, 2.1); sun.position.set(-12, 22, 10); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.camera.left = -25; sun.shadow.camera.right = 25; sun.shadow.camera.top = 22; sun.shadow.camera.bottom = -22; scene.add(sun)
-const greenLight = new THREE.DirectionalLight(0x78d8ad, .7); greenLight.position.set(14, 10, -12); scene.add(greenLight)
+// 打光总强度原来到 4.1（hemi 2.0 + sun 2.1），再叠 greenLight 就整体过曝：
+// 模型本身是 0xb4c9c2 / 0x9fb6af 这类中间调，被推到接近纯白后，屋面、墙板、
+// 地面全糊成一片浅灰，反而看不出体块。压到 2.7 左右，亮部还在但层次回来了。
+scene.add(new THREE.HemisphereLight(0xf8fffc, 0x718489, 1.15))
+const sun = new THREE.DirectionalLight(0xffffff, 1.55); sun.position.set(-12, 22, 10); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.camera.left = -25; sun.shadow.camera.right = 25; sun.shadow.camera.top = 22; sun.shadow.camera.bottom = -22; scene.add(sun)
+const greenLight = new THREE.DirectionalLight(0x78d8ad, .45); greenLight.position.set(14, 10, -12); scene.add(greenLight)
+
+// 注意：不要再给这个场景塞 scene.environment。
+// 试过 PMREM 纯色环境，IBL 的漫反射叠在本来就偏亮的基础色上，整场直接过曝发白、
+// 阴影全糊。金属件发闷的问题在 material() 里夹住 metalness 就够了。
 
 const base = new THREE.Group(); scene.add(base)
 base.add(new THREE.Mesh(new THREE.BoxGeometry(23, .5, 15), new THREE.MeshStandardMaterial({ color: 0xd7e1df, roughness: .85 })))
@@ -44,6 +55,25 @@ function updatePanels() {
 
 overlay.pause.onclick = () => simulation.toggle(); overlay.roam.onclick = () => setRoam(!roaming); overlay.focus.onclick = () => { setRoam(false); interaction.focus({ root: site.focus[0] }) }; overlay.alarm.onclick = () => simulation.clearFault(); document.getElementById('site-fault').onclick = () => { setRoam(false); simulation.triggerFault('大棚环境阈值超限'); interaction.focus({ root: site.focus[0] }) }
 simulation.subscribe(updatePanels); updatePanels(); selectEntity(null)
+
+// ---------------- 调试：定点看设备 ----------------
+// ?_at=x,y,z&_to=x,y,z 直接把相机摆到指定位置，?_ra=0 关掉自动巡游。
+// 只用来逐个检查建模细节，正常访问不带参数就完全无影响。
+const dbg = new URLSearchParams(location.search)
+const dbgAt = dbg.has('_at')
+if (dbgAt) {
+  const at = dbg.get('_at').split(',').map(Number)
+  const to = (dbg.get('_to') || '0,0.5,0').split(',').map(Number)
+  camera.position.set(at[0], at[1], at[2])
+  interaction.controls.target.set(to[0], to[1], to[2])
+  // 默认 minDistance=8 / maxPolarAngle=1.42，贴不到设备跟前，特写时放开
+  interaction.controls.minDistance = 0.4
+  interaction.controls.maxDistance = 200
+  interaction.controls.maxPolarAngle = Math.PI * 0.52
+  interaction.controls.update()
+  setRoam(false)
+}
+if (dbg.get('_ra') === '0') setRoam(false)
 
 const clock = new THREE.Clock(); let last = 0
 function animate(now = 0) {

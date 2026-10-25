@@ -59,10 +59,19 @@ public class VppFlexServiceImpl implements IVppFlexService
     @Transactional
     public int saveDraft(VppFlexDeclaration decl)
     {
+        if (decl == null)
+        {
+            throw new ServiceException("申报内容不能为空");
+        }
         if (decl.getMeterId() == null || decl.getTradeDate() == null)
         {
             throw new ServiceException("请选择户号并填写交易日");
         }
+        if (StringUtils.isNotEmpty(decl.getStatus()) && !"DRAFT".equalsIgnoreCase(decl.getStatus()))
+        {
+            throw new ServiceException("只能通过提交接口变更为已提交状态");
+        }
+        decl.setStatus("DRAFT");
         assertTradeDateEditable(decl.getTradeDate());
         VppMeter meter = meterMapper.selectVppMeterById(decl.getMeterId());
         if (meter == null)
@@ -82,12 +91,12 @@ public class VppFlexServiceImpl implements IVppFlexService
         VppFlexDeclaration exists = flexMapper.selectByMeterDate(decl.getMeterId(), dateStr);
         if (exists != null)
         {
-            if ("SUBMITTED".equals(exists.getStatus()) && !"SUBMITTED".equals(decl.getStatus()))
+            // 已提交（SUBMITTED）的申报不允许被草稿/再次提交静默覆盖，必须显式撤回后才能修改
+            if ("SUBMITTED".equals(exists.getStatus()))
             {
-                throw new ServiceException("该户号当日申报已提交");
+                throw new ServiceException("该户号当日申报已提交，请先撤回后再修改");
             }
             decl.setDeclarationId(exists.getDeclarationId());
-            decl.setStatus(StringUtils.isNotEmpty(decl.getStatus()) ? decl.getStatus() : "DRAFT");
             flexMapper.updateDeclaration(decl);
             flexMapper.deleteItems(exists.getDeclarationId());
             for (VppFlexItem item : items)
@@ -97,7 +106,6 @@ public class VppFlexServiceImpl implements IVppFlexService
             return flexMapper.batchInsertItems(items);
         }
 
-        decl.setStatus(StringUtils.isNotEmpty(decl.getStatus()) ? decl.getStatus() : "DRAFT");
         flexMapper.insertDeclaration(decl);
         for (VppFlexItem item : items)
         {
@@ -250,7 +258,7 @@ public class VppFlexServiceImpl implements IVppFlexService
         }
         String day = tradeDay(tradeDate);
         String today = LocalDate.now(ZoneId.of("Asia/Shanghai")).toString();
-        if (day.compareTo(today) <= 0)
+        if (day.compareTo(today) >= 0)
         {
             throw new ServiceException("仅交易日 D-1 及更早可撤回已提交申报（交易日当天及之后不可撤）");
         }

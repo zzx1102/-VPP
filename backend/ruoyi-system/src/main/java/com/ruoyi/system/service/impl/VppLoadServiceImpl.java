@@ -3,6 +3,7 @@ package com.ruoyi.system.service.impl;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
@@ -24,6 +25,8 @@ import com.ruoyi.system.service.support.VppLoadTimeMask;
 @Service
 public class VppLoadServiceImpl implements IVppLoadService
 {
+    private static final ZoneId DB_ZONE = ZoneId.of("Asia/Shanghai");
+
     @Autowired
     private VppLoadPointMapper loadPointMapper;
 
@@ -103,16 +106,19 @@ public class VppLoadServiceImpl implements IVppLoadService
         }
         String expected = "SIM_" + normalizeResourceType(meter.getResourceType());
         int cnt = loadPointMapper.countByMeterDate(meterId, day);
-        if (cnt >= 96)
+        List<VppLoadPoint> existing = loadPointMapper.selectDaily(meterId, day);
+        if (existing != null && !existing.isEmpty())
         {
-            List<VppLoadPoint> existing = loadPointMapper.selectDaily(meterId, day);
-            if (existing != null && !existing.isEmpty())
+            // Never replace manually collected/real data while auto-filling SIM curves.
+            boolean protectedData = existing.stream().anyMatch(p ->
+                p.getSource() == null || !p.getSource().startsWith("SIM_"));
+            if (protectedData)
             {
-                String src = existing.get(0).getSource();
-                if (expected.equals(src))
-                {
-                    return 0;
-                }
+                return 0;
+            }
+            if (cnt >= 96 && existing.stream().allMatch(p -> expected.equals(p.getSource())))
+            {
+                return 0;
             }
         }
         return generateSimLoad(meterId, day);
@@ -176,14 +182,14 @@ public class VppLoadServiceImpl implements IVppLoadService
             return tradeDate;
         }
         return java.sql.Date.valueOf(
-            tradeDate.toInstant().atZone(java.time.ZoneId.systemDefault()).toLocalDate());
+            tradeDate.toInstant().atZone(DB_ZONE).toLocalDate());
     }
 
     @Override
     @Transactional
     public int ensureTodayForAllMeters()
     {
-        Date today = java.sql.Date.valueOf(LocalDate.now());
+        Date today = java.sql.Date.valueOf(LocalDate.now(DB_ZONE));
         VppMeter query = new VppMeter();
         query.setStatus("0");
         List<VppMeter> meters = meterMapper.selectVppMeterList(query);

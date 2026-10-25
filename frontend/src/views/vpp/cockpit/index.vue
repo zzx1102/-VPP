@@ -12,7 +12,8 @@
       <header class="m-header">
         <div class="m-header-wrap">
           <div class="m-header-title">聚能云枢 · 虚拟电厂运营驾驶舱</div>
-          <div class="m-header-subtext">VPP Operations Visualization Platform</div>
+          <!-- 统一命名案例：全文只用「太原某商业综合体虚拟电厂」这一个场景 -->
+          <div class="m-header-subtext">太原某商业综合体虚拟电厂 · 中央空调 / 储能 / 充电站 / 屋顶光伏</div>
         </div>
         <div class="m-header-left">
           <span class="status-dot" title="在线"></span>
@@ -27,6 +28,17 @@
           <button class="fs-btn ghost" @click="goBackend('/resource/customer')">退出</button>
         </div>
       </header>
+
+      <!-- P0 边界声明：演示口径说清楚，避免把仿真说成实测。关过一次本会话内不再出现 -->
+      <div v-if="scopeTipVisible" class="scope-tip-wrap">
+        <el-alert
+          type="info"
+          show-icon
+          closable
+          @close="closeScopeTip"
+          title="演示说明：本系统的负荷与执行结果为仿真闭环；电价形态依据山西电力交易公开日统计生成，非现场出清数据；碳排放采用可配置的区域电网排放因子（当前 0.5703 tCO₂/MWh）做教学测算，可替换为地方公布值。"
+        />
+      </div>
 
       <main class="body">
         <section class="col left left-wrap">
@@ -55,7 +67,7 @@
                     <span>{{ s.desc }}</span>
                   </div>
                 </div>
-                <div class="rank-list">
+                <div class="rank-list" :class="{ 'is-more': rankListMore }" ref="rankListRef" @scroll.passive="syncRankFade">
                   <div
                     v-for="(row, idx) in rankRows"
                     :key="row.name + idx"
@@ -316,11 +328,25 @@ const boxRef = ref(null)
 const pieRef = ref(null)
 const mapRef = ref(null)
 const capRef = ref(null)
+const rankListRef = ref(null)
+/** 排行榜还有未显示的行时置 true，用底部渐隐提示"还能往下滚" */
+const rankListMore = ref(false)
 
 let pieChart, mapChart, capChart
 let timer = null
 const nowText = ref('')
 const isFull = ref(false)
+
+/** 演示口径提示的存储键：关掉后在本次会话内不再出现，避免反复遮挡演示画面 */
+const SCOPE_TIP_KEY = 'vpp.cockpit.scopeTipClosed'
+const scopeTipVisible = ref(readScopeTip())
+function readScopeTip() {
+  try { return sessionStorage.getItem(SCOPE_TIP_KEY) !== '1' } catch (e) { return true }
+}
+function closeScopeTip() {
+  scopeTipVisible.value = false
+  try { sessionStorage.setItem(SCOPE_TIP_KEY, '1') } catch (e) { /* 隐私模式下忽略 */ }
+}
 const activeSite = ref('工业负荷')
 const activeCluster = ref(null)
 const cityClusters = ref([])
@@ -387,13 +413,13 @@ const aggMw = ref('3.60')
 const planCnt = ref(12)
 const okRate = ref(96)
 
-const tickers = [
+const tickers = ref([
   '工业负荷 18:00–21:00 可调窗口开启，申报 1.25 MW',
   '分布式光伏今日发电完成率 92%，并网正常',
   '储能电站 SOC 68%，可支撑约 45 分钟快速响应',
   '充电设施有序充电执行中，响应率 94%',
   '本月净收益较上月回升，详情见收益测算模块'
-]
+])
 
 const typeMeta = {
   LOAD: { label: '负荷资源', short: '负', bg: 'linear-gradient(145deg,#0a2a48 0%,#1a6fa8 55%,#164a8a 100%)' },
@@ -497,10 +523,14 @@ function buildTypeTags(sites) {
 }
 
 // 仅调整标签方位，不移动点位坐标
+// offset 是城市名标签相对坐标点的像素偏移。太原 / 晋中在地图上只差 0.19° 经度、
+// 0.18° 纬度，投影后两个标签中心只隔 19px（字号 13、行高 15），几乎贴成一个
+// 两行方块，读起来像"太原晋中"一个地名。上推下压 8+10px 拉开到 37px。
+// labelPos 是给聚合点的 label 用的（当前 series 里 label 未开，留着备用）。
 const cityLabelLayout = {
-  '太原': { labelPos: 'top' },
+  '太原': { labelPos: 'top', offset: [0, -8] },
   '阳泉': { labelPos: 'right' },
-  '晋中': { labelPos: 'left' },
+  '晋中': { labelPos: 'left', offset: [0, 10] },
   '忻州': { labelPos: 'top' },
   '吕梁': { labelPos: 'left' }
 }
@@ -530,10 +560,15 @@ function regionAreaColor(city, has, t, idx) {
 const MAP_HUB_CITY = '太原'
 
 function buildCityLabelNodes() {
-  return Object.keys(cityCoords).map(city => ({
-    name: city,
-    value: [...cityCoords[city]]
-  }))
+  return Object.keys(cityCoords).map(city => {
+    const off = cityLabelLayout[city]?.offset
+    return {
+      name: city,
+      value: [...cityCoords[city]],
+      // 逐点覆盖 label 配置，只带 offset；位置仍走 series 的 position: 'inside'
+      ...(off ? { label: { offset: off } } : {})
+    }
+  })
 }
 
 /** 相邻地市之间的淡色辅助连线，填充底图层次 */
@@ -772,6 +807,15 @@ const rankRows = computed(() => {
   }))
 })
 
+/** 排行榜溢出检测：底部渐隐只在"确实还有没显示的行"时出现，
+    否则数据刚好放下时最后一行也会被压暗 */
+function syncRankFade() {
+  const el = rankListRef.value
+  if (!el) return
+  rankListMore.value = el.scrollHeight - el.clientHeight - el.scrollTop > 4
+}
+watch(rankRows, () => nextTick(syncRankFade), { flush: 'post' })
+
 function syncClusterCoords(clusters) {
   Object.keys(siteCoords).forEach(k => delete siteCoords[k])
   ;(clusters || []).forEach(c => {
@@ -792,10 +836,10 @@ const benefits = ref([
 ])
 
 const kpiStrip = ref([
-  { label: '在线户号', value: '48', unit: '个' },
-  { label: '聚合容量', value: '3.60', unit: 'MW' },
-  { label: '今日削减', value: '1.28', unit: '千kWh' },
-  { label: '执行成功率', value: '96', unit: '%' }
+  { label: '在线户号', value: '-', unit: '个' },
+  { label: '聚合容量', value: '-', unit: 'MW' },
+  { label: '今日削减', value: '-', unit: '千kWh' },
+  { label: '执行成功率', value: '-', unit: '%' }
 ])
 
 const typeMap = { LOAD: '负荷资源', PV: '电源资源', STORAGE: '储能资源', CHARGE: '复合聚合' }
@@ -975,11 +1019,19 @@ function renderCharts(payload) {
     tooltip: { trigger: 'item', backgroundColor: 'rgba(4,20,45,.92)', borderColor: '#1ec8ff', textStyle: { color: '#d7ecff', fontSize: 14 } },
     series: [{
       type: 'pie',
-      radius: ['60%', '88%'],
+      // 半径从 ['60%','88%'] 收到 ['54%','74%']：
+      // 面板内宽只有 ~367px，88% 时环半径 127，加上引线(6+8)和"复合聚合"四个字
+      // （13px 约 52px 宽）共需 193px，而半宽只有 183 —— ECharts 会把标签截成
+      // "复…" / "7.…"。收小后左右各留 ~19px 余量，四个标签都能完整显示。
+      radius: ['54%', '74%'],
       center: ['50%', '50%'],
       padAngle: 3,
-      label: { color: '#c5e3ff', fontSize: 13, formatter: '{b|{b}}\n{d|{d}%}', rich: { b: { fontSize: 13, color: '#9ecbff' }, d: { fontSize: 14, color: '#fff', fontWeight: 700 } } },
-      labelLine: { length: 6, length2: 8, lineStyle: { color: 'rgba(30,180,255,.45)' } },
+      label: {
+        color: '#c5e3ff',
+        formatter: '{b|{b}}\n{d|{d}%}',
+        rich: { b: { fontSize: 12, lineHeight: 16, color: '#9ecbff' }, d: { fontSize: 13, lineHeight: 17, color: '#fff', fontWeight: 700 } }
+      },
+      labelLine: { length: 5, length2: 7, lineStyle: { color: 'rgba(30,180,255,.45)' } },
       data: pieData,
       itemStyle: {
         borderColor: '#041428',
@@ -1458,7 +1510,7 @@ function loadData() {
       { name: '可调容量占比', value: String(green), unit: '%', icon: 'i4', bar: green + '%' }
     ]
 
-    tickers.splice(0, tickers.length,
+    tickers.value.splice(0, tickers.value.length,
       '聚合容量 ' + num(s.aggregateMw).toFixed(2) + ' MW · 今日计划 ' + num(s.todayPlanCount) + ' · 成功率 ' + num(s.todaySuccessRate).toFixed(0) + '%',
       '在线户号 ' + num(s.meterCount) + '，聚合容量 ' + num(s.aggregateMw).toFixed(2) + ' MW',
       '今日调控计划 ' + num(s.todayPlanCount) + ' 项，执行成功率 ' + num(s.todaySuccessRate).toFixed(0) + '%',
@@ -1485,6 +1537,8 @@ function toggleFull() {
 
 function onResize() {
   ;[pieChart, mapChart, capChart].forEach(c => c && c.resize())
+  // 缩放后可用高度变了，排行榜是否溢出要重新判断
+  nextTick(syncRankFade)
 }
 
 function onFsChange() {
@@ -1497,6 +1551,7 @@ onMounted(() => {
   tick()
   timer = setInterval(tick, 1000)
   loadData()
+  nextTick(syncRankFade)
   window.addEventListener('resize', updateStage)
   document.addEventListener('fullscreenchange', onFsChange)
 })
@@ -1629,12 +1684,32 @@ onBeforeUnmount(() => {
 }
 .m-header-subtext {
   opacity: 0.64;
-  font-size: 16px;
-  letter-spacing: 3px;
-  font-family: "D-DIN", sans-serif;
+  font-size: 15px;
+  letter-spacing: 1px;
+  white-space: nowrap;
+  font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
   color: rgba(196, 243, 254, 1);
   margin-top: 2px;
 }
+/* 顶部演示口径提示：按常规文档流插入，只压缩主体高度，不覆盖 KPI 卡片 */
+.scope-tip-wrap {
+  position: relative;
+  z-index: 6;
+  flex-shrink: 0;
+  padding: 0 28px;
+  margin-bottom: 6px;
+}
+.scope-tip-wrap :deep(.el-alert) {
+  border-radius: 10px;
+  background: rgba(10, 32, 60, 0.72);
+  border: 1px solid rgba(48, 220, 255, 0.4);
+}
+.scope-tip-wrap :deep(.el-alert__title) {
+  font-size: 15px;
+  line-height: 1.55;
+  color: #cfeaff;
+}
+.scope-tip-wrap :deep(.el-alert__description) { color: #cfeaff; }
 .m-header-left,
 .m-header-right {
   position: absolute;
@@ -2335,6 +2410,29 @@ onBeforeUnmount(() => {
   justify-content: flex-start;
   gap: 8px;
   padding-right: 2px;
+  /* 户号一多就会滚动：默认滚动条在这套深色皮肤上是一根亮白粗条，很扎眼，
+     统一收成 4px 的青色细条；同时让滚动与边框留一点距离，别贴着行卡。 */
+  scrollbar-width: thin;
+  scrollbar-color: rgba(48, 220, 255, 0.38) transparent;
+  scroll-behavior: smooth;
+}
+.rank-list::-webkit-scrollbar {
+  width: 4px;
+}
+.rank-list::-webkit-scrollbar-track {
+  background: transparent;
+}
+.rank-list::-webkit-scrollbar-thumb {
+  background: rgba(48, 220, 255, 0.38);
+  border-radius: 2px;
+}
+.rank-list::-webkit-scrollbar-thumb:hover {
+  background: rgba(48, 220, 255, 0.62);
+}
+/* 还有未显示的行时，底部 22px 渐隐，避免行卡被硬切成半截 */
+.rank-list.is-more {
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 22px), transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 22px), transparent 100%);
 }
 .rank-row {
   display: grid;

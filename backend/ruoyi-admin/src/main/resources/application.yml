@@ -52,9 +52,16 @@ spring:
     # 国际化资源文件路径
     basename: i18n/messages
   profiles:
-    active: druid
+    # local 放在最后：application-local.yml 作为 profile 专属配置加载，优先级高于
+    # application-druid.yml（多个 profile 时后声明者胜出），本地密钥才能真正覆盖占位符。
+    # 该文件已被 .gitignore 排除，克隆后不存在也不会报错，自动回落到环境变量。
+    active: druid,local
   config:
-    import: optional:classpath:application-local.yml
+  # 注意：这里【不能】用 spring.config.import 引入 application-local.yml。
+  # 通过 import 加载的文档优先级低于 profile 专属文件 application-druid.yml，
+  # 会导致本地配置无法覆盖 ${VPP_DB_URL:} 这类占位符（实测 url 一直为空）。
+  # 正确做法是靠上面的 active 里带 local，让 application-local.yml 作为
+  # profile 专属配置加载，优先级才高于 application-druid.yml。
   # 文件上传
   servlet:
     multipart:
@@ -97,8 +104,9 @@ spring:
 token:
   # 令牌自定义标识
   header: Authorization
-  # 令牌密钥（优先读环境变量 RUOYI_TOKEN_SECRET；本地开发可用默认值，生产环境务必覆盖）
-  secret: ${RUOYI_TOKEN_SECRET:vppGatherEnergy2026SecretKey0123456789}
+  # 令牌密钥：生产用环境变量 RUOYI_TOKEN_SECRET；本地用 application-local.yml 的 token.secret 覆盖。
+  # 不要写空默认值 ${RUOYI_TOKEN_SECRET:} —— 在部分启动场景下会解析成空串并抢在 local 覆盖之前生效。
+  secret: ${RUOYI_TOKEN_SECRET}
   # 令牌有效期（分钟）；演示/本地开发适当加长，减少频繁登录过期
   expireTime: 480
 
@@ -162,6 +170,16 @@ vpp:
     password: ${VPP_MQTT_PASSWORD:}
     cmd-topic: ${VPP_MQTT_CMD_TOPIC:vpp/cmd}
     connect-timeout-sec: 10
+  # 演示模式（只读）：开启后统一拦截删除类权限，防止公开演示时误删主数据。
+  # 通过环境变量 VPP_DEMO_READ_ONLY=true 打开，默认关闭，不影响日常开发。
+  demo:
+    read-only: ${VPP_DEMO_READ_ONLY:false}
+  weather:
+    qweather:
+      # 和风天气（国内）API KEY；为空时回退 Open-Meteo
+      key: ${VPP_QWEATHER_KEY:}
+      # 免费版 devapi.qweather.com；付费版 api.qweather.com
+      host: ${VPP_QWEATHER_HOST:devapi.qweather.com}
   deepseek:
     enabled: ${VPP_DEEPSEEK_ENABLED:false}
     api-key: ${VPP_DEEPSEEK_API_KEY:}

@@ -1,4 +1,0 @@
-export function pbr(scene,name,color,metallic=.7,roughness=.3){ const m=new BABYLON.PBRMaterial(name,scene); m.albedoColor=BABYLON.Color3.FromHexString(color); m.metallic=metallic; m.roughness=roughness; return m; }
-export function glass(scene){ const m=new BABYLON.PBRMaterial('greenhouse-glass',scene); m.albedoColor=new BABYLON.Color3(.32,.78,.7); m.alpha=.2; m.metallic=.05; m.roughness=.08; m.transparencyMode=BABYLON.Material.MATERIAL_ALPHABLEND; m.indexOfRefraction=1.45; m.backFaceCulling=false; try{m.subSurface.isRefractionEnabled=true;m.subSurface.indexOfRefraction=1.45;m.subSurface.refractionIntensity=.72;m.subSurface.tintColor=new BABYLON.Color3(.32,.78,.7);}catch(e){} return m; }
-export function emissive(scene,name,color){ const m=pbr(scene,name,color,.15,.2); m.emissiveColor=BABYLON.Color3.FromHexString(color); m.emissiveIntensity=2; return m; }
-

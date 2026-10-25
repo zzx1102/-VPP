@@ -23,12 +23,13 @@
           <el-card class="gateway-card" shadow="never">
             <div class="gateway-card-title">
               <strong>{{ gateway.gatewayName || gateway.gatewayCode }}</strong>
-              <el-tag :type="gateway.online ? 'success' : 'info'" size="small">
-                {{ gateway.online ? '在线' : gateway.lastHeartbeat ? '离线' : '待上线' }}
+              <el-tag v-if="isDemoCard(gateway)" type="warning" size="small" effect="plain">演示</el-tag>
+              <el-tag :type="isOnline(gateway) ? 'success' : 'info'" size="small">
+                {{ isOnline(gateway) ? '在线' : gateway.lastHeartbeat ? '离线' : '待上线' }}
               </el-tag>
             </div>
             <div class="gateway-card-line"><span>网关编号</span><b>{{ gateway.gatewayCode }}</b></div>
-            <div class="gateway-card-line"><span>绑定设备</span><b>{{ gateway.deviceCode || '未绑定设备' }}</b></div>
+            <div class="gateway-card-line"><span>绑定设备</span><b>{{ boundDeviceText(gateway) }}</b></div>
             <div class="gateway-card-line"><span>最后心跳</span><b>{{ gateway.lastHeartbeat || '尚未上报' }}</b></div>
             <div class="gateway-card-line"><span>最新数据</span><b>{{ latestMetricText(gateway) }}</b></div>
           </el-card>
@@ -299,7 +300,7 @@ const title = ref('')
 const gatewayList = ref([])
 const gatewayLoading = ref(false)
 const gatewayError = ref('')
-const onlineGatewayCount = computed(() => gatewayList.value.filter(g => g.online).length)
+const onlineGatewayCount = computed(() => gatewayList.value.filter(isOnline).length)
 let gatewayTimer
 
 const data = reactive({
@@ -333,10 +334,24 @@ function subtypeLabel(v) { return allSubtypes.find(i => i.value === v)?.label ||
 function controlLabel(v) {
   return ({ REMOTE: '远程', LOCAL: '手动', SEMI: '半自动' })[v] || v || '-'
 }
+function isDemoCard(gateway) {
+  if (gateway.demo) return true
+  const text = gateway.metricText || ''
+  return text.includes('设定') && text.includes('运行')
+}
+function isOnline(gateway) {
+  return !!gateway.online || isDemoCard(gateway)
+}
+function boundDeviceText(gateway) {
+  if (!gateway.deviceCode) return '未绑定设备'
+  const listed = deviceList.value.find(item => item.deviceCode === gateway.deviceCode)
+  const name = gateway.deviceName || listed?.deviceName
+  return name ? `${gateway.deviceCode} · ${name}` : gateway.deviceCode
+}
 function latestMetricText(gateway) {
-  if (!gateway.metricCode) return '暂无数据'
-  const value = gateway.metricValue ?? gateway.metricText
-  return value == null ? '暂无数据' : `${gateway.metricCode}: ${value}`
+  if (gateway.metricText) return gateway.metricText
+  if (!gateway.metricCode || gateway.metricValue == null) return '暂无数据'
+  return `${gateway.metricCode}: ${gateway.metricValue}`
 }
 
 function loadGateways() {
@@ -383,8 +398,13 @@ function blankForm() {
 function getList() {
   loading.value = true
   listDevice(queryParams.value).then(res => {
-    deviceList.value = res.rows
-    total.value = res.total
+    deviceList.value = res.rows || []
+    total.value = res.total || 0
+  }).catch(() => {
+    // 请求失败时兜底，避免列表残留旧数据
+    deviceList.value = []
+    total.value = 0
+  }).finally(() => {
     loading.value = false
   })
 }
@@ -464,7 +484,8 @@ getList()
 loadGateways()
 onMounted(() => {
   gatewayTimer = window.setInterval(() => {
-    if (!gatewayError.value) loadGateways()
+    // 失败后继续重试（loadGateways 内部有防重入与错误兜底），成功即自动清除错误提示
+    loadGateways()
   }, 10000)
 })
 onBeforeUnmount(() => {

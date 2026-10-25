@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>户号03 · 商业综合体源荷储沙盘</title>
+<link rel="stylesheet" href="./css/park.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "./lib/three.module.js",
+    "three/addons/controls/OrbitControls.js": "./lib/OrbitControls.js"
+  }
+}
+</script>
+</head>
+<body>
+
+<main class="pk-app">
+  <div id="park-viewport" aria-label="商业综合体源荷储三维沙盘"></div>
+
+  <!-- 顶部：源网荷储一眼能看懂的五个数 -->
+  <header class="pk-bar">
+    <div class="pk-brand">
+      <span class="pk-mark">⌁</span>
+      <div>
+        <strong>商业综合体 · 源荷储沙盘</strong>
+        <small>户号03 / VPP DEMO SITE</small>
+      </div>
+    </div>
+
+    <div class="pk-stats">
+      <div class="pk-stat"><small>总发电</small><b id="stat-gen">-- MW</b></div>
+      <div class="pk-stat"><small>总负荷</small><b id="stat-load">-- MW</b></div>
+      <!-- 储能这一格要塞下「放电 0.300 MW」+「SOC 63%」两段，单独加宽并把 SOC 降成小字 -->
+      <div class="pk-stat is-storage"><small>储能</small><b id="stat-storage"><span class="v">--</span><span class="u"></span></b></div>
+      <div class="pk-stat is-warm"><small>本次下调</small><b id="stat-down">-- MW</b></div>
+      <div class="pk-stat"><small>母线平衡</small><b id="stat-balance">-- MW</b></div>
+    </div>
+
+    <div class="pk-actions">
+      <span class="pk-mode" id="park-mode" data-mode="demo">演示数据</span>
+      <button id="btn-home" class="pk-btn" type="button">总览镜头</button>
+    </div>
+  </header>
+
+  <!-- 右侧：选中资源的台账字段 + 本次下发信息 -->
+  <aside class="pk-side">
+    <div class="pk-kicker">资源详情 / ASSET</div>
+    <div id="park-detail"></div>
+
+    <div class="pk-kicker" style="margin-top:14px">本次下发 / DISPATCH</div>
+    <div class="pk-meta">
+      <div><span>计划</span><b id="park-plan">暂无下发记录</b></div>
+      <div><span>户号</span><b id="park-meter">--</b></div>
+      <div><span>时间</span><b id="park-sync">--</b></div>
+    </div>
+  </aside>
+
+  <footer class="pk-foot">
+    <div class="pk-legend">
+      <span><i style="--c:#f5a44a"></i>中央空调</span>
+      <span><i style="--c:#45d3a0"></i>储能</span>
+      <span><i style="--c:#5aa9f0"></i>充电站</span>
+      <span><i style="--c:#f2d05a"></i>屋顶光伏</span>
+      <span><i style="--c:#2bd6ff"></i>母线 / 并网点</span>
+    </div>
+    <div>左键旋转 · 右键平移 · 滚轮缩放 · 点击设备查看详情</div>
+  </footer>
+</main>
+
+<script type="module" src="./js/park-main.js"></script>
+</body>
+</html>

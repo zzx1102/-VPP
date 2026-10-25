@@ -3,47 +3,1552 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>虚拟电厂 3D 数字孪生</title>
+<title>聚能云枢 · 虚拟电厂数字孪生</title>
 <link rel="stylesheet" href="./css/switcher.css">
+<style>
+  /* ============================================================
+     首页 = 场景选择墙（launcher）+ 场景 iframe + 顶部悬停切换条
+     iframe 结构不能动：Vue 外壳的调控结果要靠这一层转 postMessage
+     给三维页，改成页面跳转就断链了。
+
+     版面：左侧标题 + 运行口径，右上「最近一次下发」，下方各户号入口。
+     上一版把下发面板做成 fixed 浮层压左上角，正好盖住 h1；
+     现在它有自己的位置，不再和任何元素重叠。
+     ============================================================ */
+  :root {
+    --vp-bg: #061826;
+    --vp-bg2: #0a1b2a;
+    --vp-ink: #dbe8f2;
+    --vp-muted: #7f9bb0;
+    --vp-cyan: #39f0d8;
+    --vp-line: rgba(74, 168, 214, .22);
+    --vp-panel: linear-gradient(158deg, rgba(19, 45, 66, .9) 0%, rgba(9, 24, 37, .93) 100%);
+  }
+
+  html, body {
+    background: var(--vp-bg);
+    color: var(--vp-ink);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* ---------------- 场景 iframe ---------------- */
+  #scene-frame {
+    position: absolute;
+    inset: 0;
+    background: var(--vp-bg);
+  }
+
+  /* ---------------- 首屏：场景选择墙 ---------------- */
+  .vp-launch {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    display: flex;
+    align-items: flex-start;
+    justify-content: flex-start;
+    padding: clamp(14px, 2.4vh, 30px) clamp(16px, 3vw, 44px);
+    overflow: auto;
+    background:
+      radial-gradient(1020px 580px at 14% 2%, rgba(24, 88, 122, .46), transparent 62%),
+      radial-gradient(880px 520px at 90% 98%, rgba(18, 92, 84, .34), transparent 60%),
+      linear-gradient(166deg, #061826 0%, #071c2c 48%, #04121d 100%);
+    transition: opacity .34s ease, visibility .34s;
+    overflow: hidden;
+  }
+  /* 背景网格：40px 细格 + 200px 粗格，像控制台而不是一张纯色图 */
+  .vp-launch::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(94, 200, 240, .07) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(94, 200, 240, .07) 1px, transparent 1px),
+      linear-gradient(rgba(94, 200, 240, .095) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(94, 200, 240, .095) 1px, transparent 1px);
+    background-size: 40px 40px, 40px 40px, 200px 200px, 200px 200px;
+    mask-image: radial-gradient(circle at 50% 42%, #000 32%, transparent 80%);
+    pointer-events: none;
+  }
+  /* 右下角一块被压扁的地面网格：给"三维沙盘"一个视觉入口，别让人以为这是普通后台 */
+  .vp-launch::after {
+    content: '';
+    position: absolute;
+    right: -4%;
+    bottom: -18%;
+    width: min(720px, 52vw);
+    height: min(360px, 44vh);
+    background-image:
+      linear-gradient(rgba(57, 240, 216, .1) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(57, 240, 216, .1) 1px, transparent 1px);
+    background-size: 44px 44px;
+    transform: perspective(560px) rotateX(64deg);
+    transform-origin: bottom right;
+    mask-image: linear-gradient(to top, #000 8%, transparent 76%);
+    opacity: .55;
+    pointer-events: none;
+  }
+  .vp-launch.is-gone {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
+
+  .vp-launch-inner {
+    position: relative;
+    width: min(1320px, 100%);
+    height: 100%;
+    min-height: 0;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    gap: clamp(12px, 1.8vh, 22px);
+  }
+
+  /* ---- 标题区 + 下发摘要 ---- */
+  /* 用栅格而不是 flex：下发面板要横跨「标题」和「口径数字」两行才站得住，
+     矮屏时又能整条挪到下面当横向信息条 —— flex 一行或一列都做不到这种换行。 */
+  .vp-hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      'main hud'
+      'nums hud';
+    align-items: center;
+    column-gap: clamp(18px, 3vw, 46px);
+    row-gap: clamp(8px, 1.4vh, 14px);
+    min-width: 0;
+  }
+  .vp-hero-main {
+    grid-area: main;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    justify-content: center;
+  }
+  .vp-badge {
+    display: inline-flex;
+    align-items: center;
+    align-self: flex-start;
+    gap: 8px;
+    padding: 5px 12px 5px 10px;
+    border: 1px solid rgba(57, 240, 216, .3);
+    border-radius: 999px;
+    background: rgba(57, 240, 216, .07);
+    color: var(--vp-cyan);
+    font-size: 11.5px;
+    letter-spacing: .08em;
+  }
+  .vp-badge::before {
+    content: '';
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--vp-cyan);
+    box-shadow: 0 0 9px var(--vp-cyan);
+  }
+  .vp-hero h1 {
+    margin: clamp(10px, 1.6vh, 16px) 0 0;
+    font-size: clamp(28px, 3.2vw, 42px);
+    font-weight: 700;
+    letter-spacing: .03em;
+    line-height: 1.1;
+  }
+  /* 渐变只挂在标题这四个字上（width: fit-content），
+     挂在整块 h1 上会被下面那行副标题撑宽，四个字就只剩白色 */
+  .vp-hero h1 b {
+    display: block;
+    width: fit-content;
+    background: linear-gradient(100deg, #ffffff 0%, #b6f2ff 28%, #4fe0a8 68%, #39f0d8 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  .vp-hero h1 span {
+    display: block;
+    margin-top: clamp(6px, 1vh, 10px);
+    font-size: clamp(12px, 1.1vw, 14px);
+    font-weight: 400;
+    letter-spacing: .12em;
+    color: var(--vp-muted);
+    -webkit-text-fill-color: var(--vp-muted);
+  }
+
+  /* 运行口径：三个数排成一行，左对齐，标签在数字下方 */
+  .vp-hero-nums {
+    grid-area: nums;
+    display: flex;
+    align-items: stretch;
+    gap: 0;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .vp-hero-nums li {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 0 clamp(14px, 2vw, 26px);
+    border-left: 1px solid rgba(74, 168, 214, .2);
+  }
+  .vp-hero-nums li:first-child {
+    padding-left: 0;
+    border-left: 0;
+  }
+  .vp-hero-nums b {
+    font: 700 clamp(20px, 2vw, 25px)/1 Consolas, "Courier New", monospace;
+    font-variant-numeric: tabular-nums;
+    color: #a8f2ff;
+    text-shadow: 0 0 18px rgba(57, 240, 216, .38);
+  }
+  .vp-hero-nums span {
+    color: #6f8ea6;
+    font-size: 11px;
+    letter-spacing: .04em;
+    white-space: nowrap;
+  }
+
+  /* ---- 最近一次模拟下发（原 fixed 浮层，现回到版面里） ---- */
+  .twin-hud {
+    grid-area: hud;
+    width: clamp(300px, 32%, 372px);
+    align-self: center;
+    justify-self: end;
+    border: 1px solid rgba(94, 200, 240, .26);
+    border-radius: 12px;
+    background: var(--vp-panel);
+    box-shadow: 0 12px 30px rgba(0, 0, 0, .3), inset 0 1px 0 rgba(255, 255, 255, .04);
+    color: var(--vp-ink);
+    font-size: 12px;
+    overflow: hidden;
+  }
+  .twin-hud[hidden] { display: none; }
+  .hud-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 8px 12px;
+    border: 0;
+    border-bottom: 1px solid rgba(94, 200, 240, .14);
+    background: rgba(94, 200, 240, .05);
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+    text-align: left;
+  }
+  .twin-hud.is-folded .hud-head { border-bottom: 0; }
+  .hud-live {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #5b6b7d;
+    flex-shrink: 0;
+  }
+  .hud-live.is-live { background: #4ecf9a; box-shadow: 0 0 8px rgba(78, 207, 154, .85); }
+  .hud-title {
+    flex: 1;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: .04em;
+    color: #dcefff;
+  }
+  .hud-fold { color: #6f95b4; font-size: 11px; }
+  .hud-body { padding: 10px 12px 11px; }
+  .twin-hud.is-folded .hud-body { display: none; }
+
+  .hud-mw {
+    display: flex;
+    align-items: baseline;
+    gap: 5px;
+    margin-bottom: 7px;
+    padding-bottom: 8px;
+    border-bottom: 1px dashed rgba(74, 168, 214, .18);
+  }
+  .hud-mw b {
+    font: 700 26px/1 Consolas, "Courier New", monospace;
+    font-variant-numeric: tabular-nums;
+    color: #4ecf9a;
+    text-shadow: 0 0 16px rgba(78, 207, 154, .38);
+  }
+  .hud-mw i { color: #7f9bb5; font-size: 11px; font-style: normal; }
+  .hud-mw em { margin-left: auto; color: #7f9bb5; font-size: 11px; font-style: normal; }
+
+  .hud-line { display: flex; gap: 8px; line-height: 1.9; }
+  .hk { width: 30px; flex-shrink: 0; color: #6f95b4; }
+  .hv {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: #e2f1ff;
+    font-family: Consolas, "Courier New", monospace;
+  }
+  .hud-devices {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 8px;
+    max-height: 54px;
+    overflow-y: auto;
+  }
+  .hud-device {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 6px;
+    padding: 2px 7px;
+    border: 1px solid rgba(94, 200, 240, .16);
+    border-radius: 6px;
+    background: rgba(94, 200, 240, .07);
+  }
+  .hud-device .dname {
+    max-width: 132px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: #cfe3f5;
+    font-size: 11px;
+  }
+  .hud-device .dval { flex-shrink: 0; font-size: 11px; color: #8fd8f2; font-family: Consolas, monospace; }
+  .hud-device .dval.temp { color: #e0b968; }
+  .hud-device .dval.power { color: #4ecf9a; }
+  .hud-sync { margin-top: 8px; color: #5f7c92; font-size: 11px; }
+
+  /* ---- 场景区标题条 ---- */
+  /* 户号多到 13 个以后，卡片墙必须自己滚：
+     入口页整屏不再滚动，标题和下方面板/页脚始终留在原位 */
+  .vp-scenes {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: clamp(8px, 1.4vh, 12px);
+    flex: 1;
+    min-height: 0;
+  }
+  /* 还有卡片没露出来时，在墙底下挂一枚提示胶囊。
+     只靠底边渐隐太含蓄：半张卡会被当成"渲染坏了"而不是"还能往下滚" */
+  .vp-scenes-more {
+    position: absolute;
+    left: 50%;
+    bottom: 0;
+    display: none;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 11px 3px 9px;
+    border: 1px solid rgba(74, 168, 214, .26);
+    border-radius: 999px;
+    background: rgba(7, 22, 36, .94);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, .45);
+    color: #8fb0c8;
+    font-size: 10.5px;
+    letter-spacing: .04em;
+    white-space: nowrap;
+    pointer-events: none;
+    animation: vpMoreBob 2s ease-in-out infinite;
+  }
+  .vp-scenes.is-more .vp-scenes-more { display: inline-flex; }
+  .vp-scenes-more::after {
+    content: '';
+    width: 5px;
+    height: 5px;
+    border-right: 1px solid currentColor;
+    border-bottom: 1px solid currentColor;
+    transform: rotate(45deg) translateY(-1px);
+  }
+  /* 只动画 opacity 和 translateY，translateX(-50%) 必须每次带上，
+     否则 transform 会被整段覆盖，胶囊会跳到左边 */
+  @keyframes vpMoreBob {
+    0%, 100% { opacity: .58; transform: translateX(-50%) translateY(0); }
+    50%      { opacity: .95; transform: translateX(-50%) translateY(2px); }
+  }
+  .vp-scenes-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid rgba(74, 168, 214, .14);
+  }
+  .vp-scenes-head b {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: .16em;
+    color: #c7dff0;
+  }
+  .vp-scenes-head b::before {
+    content: '';
+    width: 3px;
+    height: 12px;
+    border-radius: 2px;
+    background: linear-gradient(180deg, var(--vp-cyan), #2bd6ff);
+    box-shadow: 0 0 10px rgba(57, 240, 216, .6);
+  }
+  .vp-scenes-head i { color: #5d7b91; font-size: 11px; font-style: normal; letter-spacing: .02em; }
+  .vp-scenes-count {
+    margin-right: auto;
+    margin-left: -4px;
+    padding: 1px 8px;
+    border: 1px solid rgba(74, 168, 214, .22);
+    border-radius: 999px;
+    color: #8fb0c8;
+    font: 10.5px/1.6 Consolas, "Courier New", monospace;
+    letter-spacing: .04em;
+  }
+  .vp-scenes-head i kbd {
+    display: inline-block;
+    margin: 0 2px;
+    padding: 1px 5px;
+    border: 1px solid rgba(127, 155, 176, .3);
+    border-radius: 4px;
+    background: rgba(127, 155, 176, .1);
+    color: #9db8ca;
+    font: inherit;
+    font-size: 10px;
+  }
+
+  /* ---- 卡片墙 ---- */
+  .vp-cards {
+    display: grid;
+    /* 列数由脚本按实际宽度和卡片数量算（见 layoutCards）：
+       4 张卡时撑满四列，13 张时自动排 5 列，不会留一格空位 */
+    grid-template-columns: repeat(var(--cols, 5), minmax(0, 1fr));
+    gap: 10px;
+    align-items: stretch;
+    align-content: start;
+    /* 行高由卡片内容决定：试过用 1fr 把剩余高度分掉，1080p 下卡片会被拉到
+       260px 高，描述和底栏之间空出一大块，比底部留白更难看。宁可空着 */
+    grid-auto-rows: min-content;
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-right: 4px;
+  }
+  /* 卡片墙滚动条：细、暗、悬停才明显，别抢卡片的视线 */
+  .vp-cards::-webkit-scrollbar { width: 6px; }
+  .vp-cards::-webkit-scrollbar-track { background: transparent; }
+  .vp-cards::-webkit-scrollbar-thumb {
+    border-radius: 3px;
+    background: rgba(74, 168, 214, .28);
+  }
+  .vp-cards:hover::-webkit-scrollbar-thumb { background: rgba(74, 168, 214, .45); }
+  /* 还有内容没露出来时，底边做一道渐隐：半张卡就不会显得"被裁坏了"。
+     由脚本按实际滚动余量开关（syncCardScroll），内容装得下就完全不生效 */
+  .vp-cards.is-more {
+    mask-image: linear-gradient(to bottom, #000 calc(100% - 46px), transparent 100%);
+  }
+  /* 装得下时卡片墙不要再在自己内部垂直居中。
+     标题在墙外面，居中会把标题和第一行卡片拆开，中间空出一条。
+     改成墙只占内容高度，由外层 .vp-scenes 把「标题 + 卡片」整组居中。
+     溢出时这个类不会加上，墙仍是 flex:1 自己滚动。 */
+  .vp-cards.is-fit { flex: 0 0 auto; align-content: start; }
+  .vp-scenes:has(.vp-cards.is-fit) { justify-content: center; }
+  .vp-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    min-height: 126px;
+    padding: 11px 12px 10px;
+    border: 1px solid var(--vp-line);
+    border-radius: 13px;
+    background: var(--vp-panel);
+    box-shadow: 0 10px 26px rgba(0, 0, 0, .3), inset 0 1px 0 rgba(255, 255, 255, .04);
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    overflow: hidden;
+    transition: transform .2s ease, border-color .2s ease, box-shadow .2s ease, background .2s ease;
+  }
+  /* 顶部资源色条：悬停时才亮起来 */
+  .vp-card::before {
+    content: '';
+    position: absolute;
+    inset: 0 0 auto 0;
+    height: 2px;
+    background: linear-gradient(90deg, transparent, var(--c, #39f0d8), transparent);
+    opacity: .3;
+    transition: opacity .2s ease;
+  }
+  /* 右下角巨大序号水印：让四张卡有编号感，也不占版面 */
+  .vp-card::after {
+    content: attr(data-idx);
+    position: absolute;
+    right: 6px;
+    bottom: -12px;
+    font: 700 46px/1 Consolas, "Courier New", monospace;
+    color: var(--c, #39f0d8);
+    opacity: .06;
+    pointer-events: none;
+    transition: opacity .25s ease;
+  }
+  .vp-card:hover,
+  .vp-card:focus-visible {
+    transform: translateY(-4px);
+    border-color: var(--c, #39f0d8);
+    background: linear-gradient(158deg, rgba(24, 55, 79, .94) 0%, rgba(10, 27, 41, .95) 100%);
+    box-shadow: 0 18px 38px rgba(0, 0, 0, .46);
+    outline: none;
+  }
+  .vp-card:hover::before,
+  .vp-card:focus-visible::before { opacity: 1; }
+  .vp-card:hover::after,
+  .vp-card:focus-visible::after { opacity: .13; }
+
+  .vp-card-no {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    color: #8fb0c8;
+    font: 11px/1.2 Consolas, "Courier New", monospace;
+    letter-spacing: .1em;
+  }
+  .vp-card-no::before {
+    content: '';
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--c, #39f0d8);
+    box-shadow: 0 0 8px var(--c, #39f0d8);
+    opacity: .9;
+  }
+  /* 「上次进入」角标：绝对定位到右上角，避免把这一行撑高 */
+  .vp-card-no i {
+    position: absolute;
+    top: 11px;
+    right: 12px;
+    padding: 2px 7px;
+    border: 1px solid var(--c-line, rgba(57, 240, 216, .3));
+    border-radius: 999px;
+    background: var(--c-soft, rgba(57, 240, 216, .12));
+    color: var(--c, #39f0d8);
+    font: 10px/1.4 "Microsoft YaHei", "PingFang SC", sans-serif;
+    font-style: normal;
+    letter-spacing: .02em;
+  }
+
+  /* 图标牌：不用 emoji，emoji 在不同机器上字形、颜色、基线都不稳 */
+  .vp-card-body {
+    /* 图标尺寸与间距抽成变量：下面描述行要靠它们反向"吃掉"图标占的宽度 */
+    --icon-size: 30px;
+    --icon-gap: 9px;
+    display: flex;
+    align-items: flex-start;
+    gap: var(--icon-gap);
+    margin-top: 9px;
+    min-width: 0;
+    flex: 1;
+  }
+  .vp-card-txt { min-width: 0; flex: 1; }
+  .vp-card-icon {
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    width: var(--icon-size);
+    height: var(--icon-size);
+    margin: 1px 0 0;
+    border: 1px solid var(--c-line, rgba(57, 240, 216, .3));
+    border-radius: 10px;
+    background: var(--c-soft, rgba(57, 240, 216, .1));
+    color: var(--c, #39f0d8);
+    transition: box-shadow .2s ease, transform .2s ease;
+  }
+  .vp-card-icon svg { width: 58%; height: 58%; display: block; }
+  .vp-card:hover .vp-card-icon {
+    box-shadow: 0 0 18px var(--c-soft, rgba(57, 240, 216, .18));
+    transform: translateY(-1px);
+  }
+
+  .vp-card strong {
+    display: block;
+    font-size: 13.5px;
+    font-weight: 600;
+    letter-spacing: .01em;
+    color: #eef7ff;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .vp-card em {
+    display: -webkit-box;
+    /* 描述和标题同一条左边线。以前用负边距把描述拉到图标底下，
+       第二行会比标题更靠左，看起来像错位。 */
+    margin-top: 4px;
+    color: #87a3b8;
+    font-size: 11px;
+    font-style: normal;
+    line-height: 1.55;
+    /* 三行封顶：户号 01 的 "三色灯 · 蜂鸣器 · 风扇 · 网关 · PWM · MOS · OLED"
+       两行放不下，硬截会带省略号；三行 + 底栏 auto 吸底，卡片不会被撑歪 */
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    /* balance 让两行长度接近，"温室环境与灌溉负荷"这类描述不会第二行只剩一个"荷"字 */
+    text-wrap: balance;
+    /* 只在「·」后面断行：不加这条时排到 "… · 网" / "关 · PWM"，中文按字断行
+       会把"网关""3 台"这类词劈成两半，比多一行更难看 */
+    word-break: keep-all;
+  }
+  .vp-card-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    /* auto 而不是固定值：同一行里描述有一行的也有两行的，
+       固定 margin 会让标签行高低不齐，auto 才能把底栏压到卡片底边 */
+    margin-top: auto;
+    padding-top: 7px;
+    border-top: 1px solid rgba(74, 168, 214, .1);
+  }
+  .vp-card-tag {
+    display: inline-block;
+    padding: 2px 8px;
+    border: 1px solid rgba(127, 155, 176, .26);
+    border-radius: 999px;
+    color: #93aec2;
+    font-size: 10.5px;
+    letter-spacing: .04em;
+    white-space: nowrap;
+  }
+  .vp-card-cta {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    color: var(--c, #39f0d8);
+    font-size: 11px;
+    letter-spacing: .04em;
+    opacity: .5;
+    white-space: nowrap;
+    transition: opacity .2s ease, transform .2s ease;
+  }
+  .vp-card-cta::after { content: '→'; font-size: 12px; }
+  .vp-card:hover .vp-card-cta,
+  .vp-card:focus-visible .vp-card-cta { opacity: 1; transform: translateX(2px); }
+
+  .vp-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 20px;
+    padding-top: clamp(8px, 1.4vh, 13px);
+    border-top: 1px solid rgba(74, 168, 214, .14);
+    color: #6e8ba1;
+    font-size: 11.5px;
+  }
+  .vp-foot b { color: #a9c4d6; font-weight: 500; }
+  .vp-foot-end { margin-left: auto; color: #4f6b80; }
+
+  /* ---------------- 场景内：顶部悬停切换条 ---------------- */
+  /* 四个场景页自己已经占满顶部/右侧/底部，任何常驻控件都会打架。
+     做法：屏幕最上沿留 11px 热区，鼠标碰到才滑下来。
+     入口页显示时整条隐藏，避免在卡片墙上误触。 */
+  .vp-dock {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 45;
+    height: 11px;
+    display: none;
+  }
+  body.is-scene .vp-dock { display: block; }
+  .vp-dock-bar {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    height: 46px;
+    padding: 0 16px;
+    border-bottom: 1px solid rgba(74, 168, 214, .28);
+    background: rgba(6, 20, 32, .96);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, .5);
+    backdrop-filter: blur(12px);
+    transform: translateY(-100%);
+    transition: transform .22s cubic-bezier(.4, 0, .2, 1);
+  }
+  .vp-dock:hover .vp-dock-bar,
+  .vp-dock:focus-within .vp-dock-bar { transform: translateY(0); }
+
+  .vp-dock-brand {
+    display: flex;
+    align-items: baseline;
+    gap: 7px;
+    padding-right: 14px;
+    border-right: 1px solid rgba(74, 168, 214, .18);
+    white-space: nowrap;
+  }
+  .vp-dock-brand b { font-size: 13px; letter-spacing: .02em; }
+  .vp-dock-brand i { color: var(--vp-muted); font-size: 11px; font-style: normal; }
+
+  .vp-dock-tabs {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: 1;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }
+  .vp-dock-tab {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: 0 0 auto;
+    max-width: 148px;
+    padding: 5px 9px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: transparent;
+    color: #93aec2;
+    font: inherit;
+    font-size: 12px;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: .16s ease;
+  }
+  .vp-dock-tab:hover { background: rgba(38, 78, 105, .55); color: #eaf7ff; }
+  .vp-dock-tab.is-cur {
+    border-color: var(--c, #39f0d8);
+    background: rgba(30, 76, 96, .7);
+    color: #eaf7ff;
+  }
+  .vp-dock-tab .vp-dock-ico {
+    display: grid;
+    place-items: center;
+    width: 14px;
+    height: 14px;
+    color: var(--c, #39f0d8);
+    font-weight: 400;
+  }
+  .vp-dock-tab .vp-dock-ico svg { width: 14px; height: 14px; display: block; }
+  .vp-dock-tab strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .vp-dock-tab span { opacity: .62; font-family: Consolas, monospace; font-size: 10.5px; }
+  /* 当前项左边一个小色块，扫一眼就知道在哪 */
+  .vp-dock-tab.is-cur::before {
+    content: '';
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--c, #39f0d8);
+    box-shadow: 0 0 8px var(--c, #39f0d8);
+  }
+  .vp-dock-hint { color: #5f7c92; font-size: 11px; white-space: nowrap; }
+
+  /* ---------------- 响应式 ---------------- */
+  /* 户号拆开后一屏要排得下 13 张：优先保 5 列（3 行），掉到 4 列就变 4 行。
+     真的排不下时卡片墙自己滚动，标题与页脚不动。 */
+  @media (max-width: 760px) {
+    .vp-hero {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-areas: 'main' 'nums' 'hud';
+      align-items: stretch;
+      row-gap: 14px;
+    }
+    .twin-hud { width: 100%; align-self: auto; }
+    .vp-hero-nums { justify-self: start; }
+  }
+  @media (max-width: 560px) {
+    .vp-launch { padding: 18px 14px; align-items: flex-start; overflow-y: auto; }
+    .vp-hero h1 { font-size: 26px; }
+    .vp-hero h1 span { font-size: 12px; letter-spacing: .06em; }
+    .vp-scenes-head i { display: none; }
+    .vp-foot-end { display: none; }
+    .vp-dock-hint { display: none; }
+  }
+  /* 矮视口（笔记本浏览器可视区常在 640~720，Vue 里 iframe 还更矮）：整块内容要压进一屏 */
+  @media (max-height: 720px) {
+    .vp-launch { padding: 14px 24px; }
+    .vp-launch-inner { gap: 12px; }
+    .vp-hero h1 { margin-top: 8px; font-size: 28px; }
+    .vp-hero h1 span { margin-top: 5px; font-size: 12px; }
+    /* 口径数字已经单独占一行栅格，间距交给 .vp-hero 的 row-gap，别再叠 margin */
+    .vp-hero-nums { margin-top: 0; }
+    .vp-hero-nums b { font-size: 19px; }
+    .hud-body { padding: 8px 11px 9px; }
+    .hud-mw b { font-size: 22px; }
+    .hud-devices { max-height: 26px; }
+    .vp-card { min-height: 104px; padding: 9px 11px 8px; }
+    /* 改变量而不是直接改 gap：描述行的负边距是按变量算的，改 gap 会让它差 1px */
+    .vp-card-body { --icon-gap: 8px; margin-top: 7px; margin-bottom: 4px; }
+    .vp-card-foot { padding-top: 6px; }
+    .vp-foot { padding-top: 8px; }
+  }
+  @media (max-height: 560px) {
+    .hud-devices { display: none; }
+    .hud-sync { display: none; }
+  }
+
+  /* ---------------- 矮视口：Vue 里 iframe 常常只有 460~520 高 ----------------
+     这一档不能再"每块缩一点"，必须换排法，否则 13 张卡永远缺最后一行：
+       · 标题一行：徽标 + 站名 + 副标题（用细竖线隔开），口径数字挪到右边同一行
+       · 下发面板不再当右侧竖排卡片，改成横跨整幅的横条：标题 | MW | 计划 | 户号
+     标题区从 ~135px 压到 ~78px，省下的每一步都给卡片墙。 */
+  @media (max-height: 660px) and (min-width: 761px) {
+    .vp-hero {
+      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-areas:
+        'main nums'
+        'hud  hud';
+      align-items: center;
+      column-gap: clamp(16px, 2vw, 32px);
+      row-gap: 8px;
+    }
+    .vp-hero-main {
+      flex-direction: row;
+      align-items: center;
+      gap: clamp(10px, 1.4vw, 16px);
+      flex-wrap: wrap;
+    }
+    /* 站名和副标题并到一行：两行版本在这里要吃掉 17px，是标题区最大的一块脂肪 */
+    .vp-hero h1 {
+      display: flex;
+      align-items: baseline;
+      margin: 0;
+      font-size: clamp(22px, 2.4vw, 27px);
+    }
+    .vp-hero h1 b { display: inline; }
+    .vp-hero h1 span {
+      margin: 0 0 0 10px;
+      padding-left: 10px;
+      border-left: 1px solid rgba(74, 168, 214, .28);
+      letter-spacing: .06em;
+    }
+    .vp-hero-nums {
+      justify-self: end;
+      align-self: center;
+    }
+    /* 数字竖排（数字在上、标签在下）在标题右边太占高度，改成横向：10 独立户号 */
+    .vp-hero-nums li {
+      flex-direction: row;
+      align-items: baseline;
+      gap: 6px;
+      padding: 0 clamp(10px, 1.4vw, 16px);
+    }
+    .vp-hero-nums b { font-size: 17px; }
+    .vp-badge { padding: 3px 10px; font-size: 10.5px; }
+  }
+  /* 窄 + 矮：一行塞不下「徽标 + 站名 + 副标题 + 三个口径」时，
+     先砍副标题。换行意味着站名折两行、卡片墙再少 30px，那个代价更大 */
+  @media (max-height: 660px) and (max-width: 900px) {
+    .vp-hero h1 span { display: none; }
+  }
+
+  @media (max-height: 660px) {
+    /* 下发面板 → 横向信息条：左边是标题兼折叠按钮，右边 MW / 计划 / 户号一字排开。
+       原来是右侧竖排卡片（~116px 高），国标条压到 ~40px */
+    .twin-hud {
+      display: flex;
+      align-items: stretch;
+      width: 100%;
+    }
+    .hud-head {
+      width: auto;
+      flex-shrink: 0;
+      padding: 5px 12px;
+      border-bottom: 0;
+      border-right: 1px solid rgba(94, 200, 240, .16);
+      white-space: nowrap;
+    }
+    .hud-body {
+      display: flex;
+      align-items: center;
+      gap: clamp(12px, 2vw, 28px);
+      flex: 1;
+      min-width: 0;
+      padding: 5px 12px;
+    }
+    .hud-mw { flex-shrink: 0; margin: 0; padding: 0; border: 0; }
+    .hud-mw b { font-size: 20px; }
+    /* 计划 / 户号改成标签在上、值在下：横向排时比"左右对齐挤成两列"省一半宽度 */
+    .hud-line {
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+      flex: 1 1 0;
+      min-width: 0;
+      line-height: 1.35;
+    }
+    .hk { width: auto; font-size: 10px; opacity: .72; }
+    .hud-devices, .hud-sync { display: none; }
+
+    .vp-launch { padding: 12px 24px; }
+    .vp-launch-inner { gap: 8px; }
+    .vp-scenes { gap: 6px; }
+    .vp-scenes-head { padding-bottom: 6px; }
+    /* 卡片自己也要瘦身：min-height 104 → 96，描述压到两行，图标 30 → 26，
+       水印跟着缩小，不然 96px 的卡里塞个 46px 的数字像占错了位置 */
+    .vp-card { min-height: 96px; padding: 8px 10px 7px; }
+    .vp-card::after { font-size: 38px; bottom: -10px; }
+    .vp-card-no { font-size: 10.5px; }
+    .vp-card-no i { top: 8px; right: 10px; }
+    .vp-card-body { --icon-size: 26px; --icon-gap: 8px; margin-top: 6px; margin-bottom: 2px; }
+    .vp-card strong { font-size: 13px; }
+    .vp-card em { margin-top: 3px; font-size: 10.5px; -webkit-line-clamp: 2; }
+    .vp-card-foot { padding-top: 5px; }
+    .vp-card-tag { padding: 1px 7px; font-size: 10px; }
+    .vp-foot { padding-top: 6px; gap: 4px 16px; font-size: 10.5px; }
+  }
+
+  /* ---------------- 更矮：Vue 外壳里 iframe 常常只剩 420~460 ----------------
+     这一档连"三行卡"都排不下（13 张 × 5 列 → 3 行要 360px，容器只有 ~287）。
+     行才是稀缺资源，所以改走"窄而多"：卡宽压到 ~128px 排 7 列，
+     13 张变两行（196px），全部露得出来，比"第三行被裁一半"强得多。
+     配套：描述只留一行、图标 26 → 22、字号整体下调。列数交给 layoutCards 按实测
+     余量自动加（5 列 → 7 列），两边凑的是同一件事，阈值对不齐也不会出错。 */
+  @media (max-height: 480px) {
+    .vp-launch { padding: 10px 20px; }
+    .vp-launch-inner { gap: 7px; }
+    .vp-card { min-height: 0; padding: 7px 9px 6px; }
+    .vp-card::after { font-size: 32px; bottom: -8px; }
+    .vp-card-body { --icon-size: 22px; --icon-gap: 7px; margin-top: 5px; margin-bottom: 1px; }
+    .vp-card strong { font-size: 12.5px; }
+    .vp-card em { margin-top: 2px; font-size: 10px; -webkit-line-clamp: 1; }
+    .vp-card-no { font-size: 10px; }
+    .vp-card-no i { top: 7px; right: 9px; padding: 1px 6px; font-size: 9.5px; }
+    .vp-card-foot { padding-top: 4px; }
+    .vp-card-tag { padding: 0 6px; font-size: 9.5px; }
+    .vp-card-cta { font-size: 10px; }
+    .vp-scenes-head { padding-bottom: 5px; }
+    .vp-scenes-head b { font-size: 11px; letter-spacing: .12em; }
+    .vp-scenes-count { font-size: 10px; }
+    .vp-foot { padding-top: 5px; font-size: 10px; }
+  }
+</style>
 </head>
 <body>
   <main class="account-shell">
-    <iframe id="scene-frame" title="虚拟电厂三维仿真场景" src="./hardware.html"></iframe>
-    <div class="account-switcher" aria-label="户号切换">
-      <label for="account-select">当前户号</label>
-      <select id="account-select">
-        <option value="esp32">户号01 · 3D 仿真试验台</option>
-        <option value="greenhouse">户号02 · 智慧温室农业基地</option>
-        <option value="babylon">户号03 · Babylon.js PBR 渲染底座</option>
-      </select>
+    <iframe id="scene-frame" title="虚拟电厂三维仿真场景"></iframe>
+
+    <!-- ============ 首屏：场景选择墙 ============ -->
+    <div class="vp-launch" id="vp-launch">
+      <div class="vp-launch-inner">
+        <header class="vp-hero">
+          <div class="vp-hero-main">
+            <div class="vp-badge">虚拟电厂 · 三维数字孪生</div>
+            <h1>
+              <b>聚能云枢</b>
+              <span>负荷类虚拟电厂智能仿真运营平台</span>
+            </h1>
+          </div>
+
+          <!-- 三个口径与站群顶栏同源：10 户号 / 40 台设备 / 4.130 MW。
+               放在标题列外面：矮视口时栅格会把这三个数挪到标题右边同一行，
+               比"标题独占一行、数字再占一行"省下 30px 给卡片墙 -->
+          <ul class="vp-hero-nums">
+            <li><b>10</b><span>独立户号</span></li>
+            <li><b>40</b><span>接入设备</span></li>
+            <li><b>4.130</b><span>总容量 / MW</span></li>
+          </ul>
+
+          <!-- 最近一次下发：数据由 Vue 外壳 postMessage 推入，和调度角标同源。
+               面板常驻（未收到推送时显示占位），避免首帧右侧空一块、数据到了再跳一下 -->
+          <section class="twin-hud" id="twin-hud" aria-label="最近一次模拟下发">
+            <button type="button" class="hud-head" id="hud-toggle">
+              <span class="hud-live" id="hud-live"></span>
+              <span class="hud-title">最近一次模拟下发</span>
+              <span class="hud-fold" id="hud-fold">收起</span>
+            </button>
+            <div class="hud-body">
+              <div class="hud-mw">
+                <b id="hud-mw">—</b><i>MW</i><em>本次下调</em>
+              </div>
+              <div class="hud-line"><span class="hk">计划</span><span class="hv" id="hud-plan">--</span></div>
+              <div class="hud-line"><span class="hk">户号</span><span class="hv" id="hud-meter">--</span></div>
+              <div class="hud-devices" id="hud-devices"></div>
+              <div class="hud-sync" id="hud-sync">等待调度页推送…</div>
+            </div>
+          </section>
+        </header>
+
+        <div class="vp-scenes">
+          <div class="vp-scenes-head">
+            <b>场景沙盘</b>
+            <span class="vp-scenes-count" id="vp-scenes-count"></span>
+            <i>点击任一户号进入 · 鼠标移到屏幕顶沿切换站点 · <kbd>Esc</kbd> 返回本页</i>
+          </div>
+          <nav class="vp-cards" id="vp-cards" aria-label="场景选择"></nav>
+          <div class="vp-scenes-more" id="vp-scenes-more"></div>
+        </div>
+
+        <div class="vp-foot">
+          <span>数据源 <b>后台设备台账</b></span>
+          <span>渲染 <b>Three.js · WebGL</b></span>
+          <span>调控联动 <b>最近一次模拟下发</b></span>
+          <span class="vp-foot-end">仿真演示环境 · 数据用于流程验证</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- ============ 场景内：顶部悬停切换条 ============ -->
+    <div class="vp-dock" id="vp-dock">
+      <div class="vp-dock-bar">
+        <div class="vp-dock-brand">
+          <b>聚能云枢</b>
+          <i>数字孪生</i>
+        </div>
+        <nav class="vp-dock-tabs" id="vp-dock-tabs" aria-label="场景切换"></nav>
+        <span class="vp-dock-hint">鼠标离开顶沿自动收起</span>
+      </div>
     </div>
   </main>
+
   <script>
     (() => {
       const STORAGE_KEY = 'vpp-active-account';
       const LEGACY_KEY = 'vpp-twin-account';
-      const frame = document.getElementById('scene-frame');
-      const select = document.getElementById('account-select');
-      const pages = { esp32: './hardware.html', greenhouse: './greenhouse.html', babylon: './babylon-demo/index.html' };
-      const stored = localStorage.getItem(STORAGE_KEY) || 'esp32';
-      const active = Object.prototype.hasOwnProperty.call(pages, stored) ? stored : 'esp32';
 
-      function selectAccount(accountId) {
-        const next = Object.prototype.hasOwnProperty.call(pages, accountId) ? accountId : 'esp32';
-        localStorage.setItem(STORAGE_KEY, next);
-        localStorage.setItem(LEGACY_KEY, next);
-        select.value = next;
-        const nextUrl = pages[next];
-        if (frame.getAttribute('src') !== nextUrl) frame.src = nextUrl;
+      // 线性图标，24 栅格。emoji 在不同机器上字形/颜色/基线都不稳，竞赛录屏容易露馅。
+      const ICONS = {
+        esp32: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M13.6 2.6 4.6 13.9h5.1L10 21.4l9.1-11.6h-5.2z"/></svg>',
+        greenhouse: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.4 3.6C9.8 3.6 3.6 8.1 3.6 15a5.4 5.4 0 0 0 5.4 5.4c6.9 0 11.4-6.2 11.4-16.8z"/><path d="M4.2 20.4c1.8-5.5 5.5-9.1 11-11.1"/></svg>',
+        bizpark: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.4 20.6V6.3L10.4 3.4v17.2"/><path d="M10.4 20.6h10V9.8l-10-3"/><path d="M13.4 12.2h2M13.4 15.4h2M13.4 18.6h2M6.4 8.6h1.4M6.4 12h1.4M6.4 15.4h1.4"/></svg>',
+        charge: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3.2v4.6M16 3.2v4.6"/><path d="M6.2 7.8h11.6v5.2a4 4 0 0 1-4 4H10.2a4 4 0 0 1-4-4z"/><path d="M12 17v2.2"/><path d="M9.2 21.2h5.6"/></svg>',
+        storage: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3.2" y="7" width="15.2" height="10" rx="2"/><path d="M18.4 10h2.4v4h-2.4"/><path d="M7 12h3.2M12.2 12h3.2"/></svg>',
+        pv: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.1"/><path d="M12 3.4v2.1M12 18.5v2.1M3.4 12h2.1M18.5 12h2.1M5.9 5.9l1.5 1.5M16.6 16.6l1.5 1.5M18.1 5.9l-1.5 1.5M7.4 16.6l-1.5 1.5"/></svg>',
+        load: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20.5V6.2L12 3.2l8 3v14.3"/><path d="M4 20.5h16"/><path d="M9 20.5v-4.2h6v4.2"/><path d="M8 9h.01M12 9h.01M16 9h.01M8 12.5h.01M12 12.5h.01M16 12.5h.01"/></svg>'
+      };
+
+      // 户号 01–03 是三套专题沙盘。原先的「10 户号站群」按台账拆成户号 04–13，
+      // 每张卡进 meter.html 的单站场景。口径与 fleet-models.js 的 FLEET 一致。
+      const ACCOUNTS = [
+        { id: 'esp32', page: './hardware.html', icon: 'esp32', no: '户号 01', name: '3D 仿真试验台',
+          desc: '三色灯 · 蜂鸣器 · 风扇 · 网关 · PWM · MOS · OLED', tag: '硬件在环', color: '#f2d05a' },
+        { id: 'greenhouse', page: './greenhouse.html', icon: 'greenhouse', no: '户号 02', name: '智慧温室农业基地',
+          desc: '光储充一体 · 温室环境与灌溉负荷', tag: '农业负荷', color: '#5fd39a' },
+        { id: 'bizpark', page: './bizpark.html', icon: 'bizpark', no: '户号 03', name: '商业综合体源荷储',
+          desc: '中央空调 · 屋顶光伏 · 用户侧储能', tag: '楼宇负荷', color: '#5ec8f0' },
+        { id: 'cz-ev', icon: 'charge', no: '户号 04', name: '长治充电设施',
+          desc: '潞州区充电桩 5 台 · 可下调 0.15 MW', tag: '充电设施', color: '#5aa9f0' },
+        { id: 'dt-ev', icon: 'charge', no: '户号 05', name: '大同充电桩组',
+          desc: '充电桩 4 台 · 可下调 0.18 MW', tag: '充电设施', color: '#5aa9f0' },
+        { id: 'ty-ev', icon: 'charge', no: '户号 06', name: '太原充电站',
+          desc: '工业用户充电桩 3 台 · 可下调 0.22 MW', tag: '充电设施', color: '#5aa9f0' },
+        { id: 'jz-ess', icon: 'storage', no: '户号 07', name: '晋中储能站',
+          desc: '电化学储能 1 台 · 可下调 0.24 MW', tag: '储能站', color: '#45d3a0' },
+        { id: 'yc-ess', icon: 'storage', no: '户号 08', name: '运城储能站',
+          desc: '电化学储能 2 台 · 可下调 0.30 MW', tag: '储能站', color: '#45d3a0' },
+        { id: 'ty-ess', icon: 'storage', no: '户号 09', name: '太原储能站',
+          desc: '电化学储能 2 台 · 可下调 0.35 MW', tag: '储能站', color: '#45d3a0' },
+        { id: 'yc-pv', icon: 'pv', no: '户号 10', name: '运城光伏电站',
+          desc: '地面光伏阵列 · 额定 0.72 MW', tag: '地面光伏', color: '#f2d05a' },
+        { id: 'dt-pv', icon: 'pv', no: '户号 11', name: '大同分布式光伏',
+          desc: '地面光伏阵列 · 额定 0.62 MW', tag: '地面光伏', color: '#f2d05a' },
+        { id: 'ty-pv', icon: 'pv', no: '户号 12', name: '太原屋顶光伏',
+          desc: '坡屋面光伏阵列 · 额定 0.48 MW', tag: '屋顶光伏', color: '#f2d05a' },
+        { id: 'yq-off', icon: 'load', no: '户号 13', name: '阳泉办公楼宇',
+          desc: '楼宇照明 20 盏 · 可下调 0.11 MW', tag: '楼宇负荷', color: '#f5a44a' },
+      ].map(a => a.page ? a : { ...a, page: './meter.html?id=' + a.id });
+      const byId = id => ACCOUNTS.find(a => a.id === id);
+
+      const frame = document.getElementById('scene-frame');
+      const launch = document.getElementById('vp-launch');
+      const cards = document.getElementById('vp-cards');
+      const dockTabs = document.getElementById('vp-dock-tabs');
+
+      // 上次进入的户号：只用来决定预加载哪一页、以及在卡片上打个标
+      const stored = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(LEGACY_KEY) || 'bizpark';
+      const active = byId(stored) ? stored : 'bizpark';
+      // 当前户号：场景页顶部的「户号切换」靠它高亮，selectAccount 里同步
+      let currentAccountId = active;
+
+      // ---- 卡片墙 ----
+      ACCOUNTS.forEach((a, i) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'vp-card';
+        b.dataset.account = a.id;
+        b.dataset.idx = String(i + 1).padStart(2, '0');
+        b.style.setProperty('--c', a.color);
+        b.style.setProperty('--c-soft', a.color + '24');
+        b.style.setProperty('--c-line', a.color + '4d');
+
+        const no = document.createElement('span');
+        no.className = 'vp-card-no';
+        no.textContent = a.no;
+        // 「上次进入」角标不在这里画，统一交给 markActive()，避免两处逻辑打架
+        const icon = document.createElement('span');
+        icon.className = 'vp-card-icon';
+        icon.innerHTML = ICONS[a.icon] || '';
+        const name = document.createElement('strong');
+        name.textContent = a.name;
+        const desc = document.createElement('em');
+        // 「·」前面用不换行空格：否则窄卡里会折成 "… 3 台" / "· 可下调 0.22 MW"，
+        // 第二行顶着一个间隔号开头，像排版坏了
+        desc.textContent = a.desc.replace(/ · /g, '\u00a0· ');
+
+        const foot = document.createElement('div');
+        foot.className = 'vp-card-foot';
+        const tag = document.createElement('span');
+        tag.className = 'vp-card-tag';
+        tag.textContent = a.tag;
+        const cta = document.createElement('span');
+        cta.className = 'vp-card-cta';
+        cta.textContent = '进入';
+        foot.append(tag, cta);
+
+        // 图标与文字并排：户号多到 13 个时，卡片只能长这样才塞得进三行
+        const txt = document.createElement('div');
+        txt.className = 'vp-card-txt';
+        txt.append(name, desc);
+        const body = document.createElement('div');
+        body.className = 'vp-card-body';
+        body.append(icon, txt);
+
+        b.append(no, body, foot);
+        b.addEventListener('click', () => selectAccount(a.id, true));
+        cards.appendChild(b);
+      });
+
+      // ---- 顶部切换条 ----
+      ACCOUNTS.forEach(a => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'vp-dock-tab';
+        b.dataset.account = a.id;
+        b.style.setProperty('--c', a.color);
+        const icon = document.createElement('b');
+        icon.className = 'vp-dock-ico';
+        icon.innerHTML = ICONS[a.icon] || '';
+        const txt = document.createElement('strong');
+        txt.textContent = a.name;
+        txt.title = a.no + ' · ' + a.name;
+        txt.style.fontWeight = '400';
+        const no = document.createElement('span');
+        no.textContent = a.no.replace('户号 ', '');
+        b.append(icon, txt, no);
+        b.addEventListener('click', () => selectAccount(a.id, true));
+        dockTabs.appendChild(b);
+      });
+
+      function syncTabs(id) {
+        dockTabs.querySelectorAll('.vp-dock-tab').forEach(t => {
+          t.classList.toggle('is-cur', t.dataset.account === id);
+        });
       }
 
-      select.addEventListener('change', event => selectAccount(event.target.value));
-      selectAccount(active);
+      // 「上次进入」角标跟着当前户号走：按 Esc 退回卡片墙时不能还标着上一个
+      function markActive(id) {
+        cards.querySelectorAll('.vp-card').forEach(c => {
+          const no = c.querySelector('.vp-card-no');
+          const old = no.querySelector('i');
+          if (old) old.remove();
+          if (c.dataset.account !== id) return;
+          const i = document.createElement('i');
+          i.textContent = '上次进入';
+          no.appendChild(i);
+        });
+      }
+
+      /* 告诉外层 Vue 外壳：现在停在入口页还是已经进了场景。
+         Vue 的下发浮层只在场景里出现——入口页已经有「最近一次模拟下发」面板，
+         浮层再压在标题上就是纯遮挡。 */
+      function postSceneState(inScene) {
+        try {
+          window.parent.postMessage({ type: 'vpp:scene-state', inScene: !!inScene }, window.location.origin);
+        } catch (e) {
+          // 独立打开（非 Vue 内嵌）时没有 parent，忽略
+        }
+      }
+
+      /* 户号 → 后台户号编码。只用于「外层 Vue 的下发数据按下发户号过滤」，
+         与后台 /vpp/meter/options 的 meterNo 对应；专题沙盘（01–03）没有后台户号，
+         留空即可，Vue 那边查到空值就不动过滤条件。 */
+      const ACCOUNT_METER_NO = {
+        'cz-ev': 'M-CZ-EV-01',
+        'dt-ev': 'M-DT-EV-01',
+        'ty-ev': 'M-TY-EV-01',
+        'jz-ess': 'M-JZ-ESS-01',
+        'yc-ess': 'M-YC-ESS-01',
+        'ty-ess': 'M-TY-ESS-02',
+        'yc-pv': 'M-YC-PV-01',
+        'dt-pv': 'M-DT-PV-01',
+        'ty-pv': 'M-TY-PV-01',
+        'yq-off': 'M-YQ-OFF-01'
+      };
+
+      /* 把户号清单和当前户号告诉外层 Vue 外壳（场景页顶栏的「户号切换」用它渲染）。
+         清单只在 ACCOUNTS 里维护一份，Vue 不复制，避免两边户号名对不上。 */
+      function postAccountState() {
+        try {
+          if (window.parent === window) return;
+          const cur = byId(currentAccountId) || ACCOUNTS[0];
+          window.parent.postMessage({
+            type: 'vpp:account-state',
+            accounts: ACCOUNTS.map(a => ({
+              id: a.id,
+              no: a.no,
+              name: a.name,
+              desc: a.desc,
+              tag: a.tag,
+              color: a.color,
+              meterNo: ACCOUNT_METER_NO[a.id] || ''
+            })),
+            current: {
+              id: cur.id,
+              no: cur.no,
+              name: cur.name,
+              desc: cur.desc,
+              tag: cur.tag,
+              color: cur.color,
+              meterNo: ACCOUNT_METER_NO[cur.id] || ''
+            }
+          }, window.location.origin);
+        } catch (e) {
+          // 独立打开（非 Vue 内嵌）时忽略
+        }
+      }
+
+      // 记住上次进入，并同步 iframe
+      function selectAccount(accountId, closeLaunch) {
+        const a = byId(accountId) || byId('bizpark');
+        localStorage.setItem(STORAGE_KEY, a.id);
+        localStorage.setItem(LEGACY_KEY, a.id);
+        currentAccountId = a.id;
+        syncTabs(a.id);
+        markActive(a.id);
+        if (pageKey(frame.getAttribute('src') || '') !== pageKey(a.page)) frame.src = a.page;
+        if (closeLaunch) {
+          launch.classList.add('is-gone');
+          document.body.classList.add('is-scene');
+          postSceneState(true);
+        }
+        // 通知外层 Vue 外壳：当前户号变了（顶栏「户号切换」的选中态 + 下发数据过滤）
+        postAccountState();
+      }
+
+      /* 场景 iframe 自己也能换站 —— 户号页右侧的「相邻户号」列表就是点进去直接换页，
+         这条路径完全不经过本页（只发过 vpp:exit-scene，没有"我换站了"的消息）。
+         所以每次 frame load 后回读它现在停在哪一页，再一路同步上去；
+         少了这一步，外层顶栏的「户号切换」会永远停在第一次进来的那个户号，
+         显示成「户号 03 运城储能站」这种编号与名字对不上的状态。 */
+      /* 顶栏右缘在场景 iframe 里，外层切换器如果按窗口宽度去猜，侧栏一出现就会错位。
+         量到顶栏实际右缘再告诉 Vue。园区条用 right 留空，硬件条用 padding 留空，两种都认。 */
+      function postBarSlot() {
+        if (window.parent === window) return
+        let doc = null
+        try { doc = frame.contentDocument } catch (e) { return }
+        if (!doc) return
+        const bar = doc.querySelector('.pk-bar, #topbar, .site-topbar')
+        if (!bar) return
+        const box = bar.getBoundingClientRect()
+        const viewW = doc.documentElement.clientWidth || 0
+        let contentRight = box.left
+        const view = doc.defaultView
+        for (const child of bar.children) {
+          if (!view) break
+          const cs = view.getComputedStyle(child)
+          if (cs.display === 'none') continue
+          const cr = child.getBoundingClientRect()
+          if (cr.width > 0) contentRight = Math.max(contentRight, cr.right)
+        }
+        const anchor = (viewW - box.right > 40) ? box.right : contentRight
+        try {
+          window.parent.postMessage({
+            type: 'vpp:bar-slot',
+            top: box.top,
+            height: box.height,
+            left: anchor + 8
+          }, window.location.origin)
+        } catch (e) { /* 独立打开时没有外壳 */ }
+      }
+      frame.addEventListener('load', () => {
+        postBarSlot()
+        requestAnimationFrame(postBarSlot)
+      })
+      window.addEventListener('resize', postBarSlot)
+
+      frame.addEventListener('load', () => {
+        let file = ''
+        try {
+          file = (frame.contentWindow.location.pathname || '').split('/').pop()
+        } catch (e) {
+          return // 跨域就不猜了
+        }
+        const hit = ACCOUNTS.find(a => a.page.replace('./', '') === file)
+        if (!hit || hit.id === currentAccountId) return
+        currentAccountId = hit.id
+        localStorage.setItem(STORAGE_KEY, hit.id)
+        localStorage.setItem(LEGACY_KEY, hit.id)
+        syncTabs(hit.id)
+        markActive(hit.id)
+        postAccountState()
+      })
+
+      selectAccount(active, false);
+      postSceneState(false);
+
+      /* 卡片墙还有多少没露出来：决定底边渐隐和滚动条是否出现。
+         13 个户号在矮窗口里装不下三行，与其让最后一行被硬生生裁断，
+         不如让它渐隐并提示「还能往下滚」。 */
+      let lastCols = 0;
+      let lastKey = '';
+
+      /* 13 张卡排 5 列，最后一行只有 3 张，右侧会空出两格。
+         把最后一行的首卡推到中间的列上，整行居中，比左边挂着三张像"没排完" */
+      function centerLastRow(cols) {
+        const n = ACCOUNTS.length;
+        const rest = n % cols;
+        const offset = rest ? Math.floor((cols - rest) / 2) : 0;
+        const all = cards.querySelectorAll('.vp-card');
+        all.forEach((c, i) => {
+          c.style.gridColumnStart = (offset && i === n - rest) ? String(offset + 1) : '';
+        });
+      }
+
+      const scenesBox = cards.closest('.vp-scenes');
+      const scenesMore = document.getElementById('vp-scenes-more');
+      let moreRaf = 0;
+
+      function syncCardScroll() {
+        const rest = cards.scrollHeight - cards.clientHeight - cards.scrollTop;
+        const more = rest > 6;
+        cards.classList.toggle('is-more', more);
+        // 装得下才居中（那条 CSS 会踩.scroll 溢出第一行，判定必须严格）
+        cards.classList.toggle('is-fit', cards.scrollHeight <= cards.clientHeight + 1);
+        if (scenesBox) scenesBox.classList.toggle('is-more', more);
+        if (!more || !scenesMore) return;
+        // 还剩几个没露出来：按卡片实际位置数，不猜行高。scroll 里别同步测量，压到下一帧
+        if (moreRaf) return;
+        moreRaf = requestAnimationFrame(() => {
+          moreRaf = 0;
+          const limit = cards.getBoundingClientRect().bottom - 6;
+          let hidden = 0;
+          cards.querySelectorAll('.vp-card').forEach(c => {
+            if (c.getBoundingClientRect().top > limit) hidden++;
+          });
+          scenesMore.textContent = hidden > 0 ? '还有 ' + hidden + ' 个场景未显示' : '';
+        });
+      }
+
+      /* 列数跟着宽度和卡片数量走：卡片少时撑满一行（4 张就四列，不留空格），
+         卡片多时按宽度尽量多排，13 个户号在常见宽度下正好三行 */
+      const CARD_MIN_W = 196;   // 卡片最小舒适宽度：低于这个值描述基本要折三行
+      const CARD_MAX_COLS = 6;
+      /* 装不下时的退路：瓶颈是行不是宽，标准放宽到 128px 换更多列
+         （13 张 5 列三行 → 7 列两行）。何时启用由 layoutCards 按实测余量决定，
+         和 CSS 里 @media (max-height: 480px) 的紧凑档各自独立 —— 凑的是同一件事，
+         但对不齐也没副作用：多排一列能全露出来，少瘦一圈也照样全露出来 */
+      const CARD_MIN_W_TIGHT = 128;
+      const CARD_MAX_COLS_TIGHT = 8;
+
+      /* 选列数：先按宽度算，再躲开"最后一行只剩一张"的孤卡（13 % 6 === 1）。
+         只往后退一档、且退完仍不理想就保持原样 —— 之前写成 while 一直退，
+         13 张卡在 4 列宽时会被一路退到 2 列，卡片宽得像横幅 */
+      function pickCols(w, n, minW, maxCols) {
+        let cols = Math.max(1, Math.min(maxCols, Math.floor(w / minW)));
+        if (n <= cols) return Math.max(1, n);
+        if (n % cols === 1 && cols > 3 && n % (cols - 1) !== 1) return cols - 1;
+        return cols;
+      }
+
+      /* 先按"舒服宽度"排（13 张 5 列 = 三行）。装不下时再往"窄而多"退：
+         只要行数真的减少就划算（5 列 3 行 → 7 列 2 行）；那些不减行的中间值
+         （6 列还是三行）直接跳过，别让卡片白瘦一圈。 */
+      function nextTier(cur, w, n) {
+        const maxCols = Math.max(1, Math.min(CARD_MAX_COLS_TIGHT, Math.floor(w / CARD_MIN_W_TIGHT)));
+        const rows = k => Math.ceil(n / k);
+        let c = cur + 1;
+        while (c <= maxCols && rows(c) === rows(cur)) c++;
+        return c <= maxCols ? c : 0;
+      }
+
+      function writeCols(cols) {
+        cards.style.setProperty('--cols', cols);
+        centerLastRow(cols);
+        // 必须强制一次布局再量，否则读到的还是上一版的 scrollHeight
+        void cards.offsetHeight;
+      }
+
+      function layoutCards() {
+        const w = cards.clientWidth || 0;
+        const n = ACCOUNTS.length || 1;
+        // 尺寸没变就不重排：ResizeObserver 会被自己的写操作再叫一次
+        const key = cards.clientWidth + 'x' + cards.clientHeight;
+        if (key === lastKey) {
+          syncCardScroll();
+          return;
+        }
+        lastKey = key;
+
+        let cols = pickCols(w, n, CARD_MIN_W, CARD_MAX_COLS);
+        writeCols(cols);
+        let guard = 0;
+        while (guard++ < 3 && cards.scrollHeight > cards.clientHeight + 1) {
+          const next = nextTier(cols, w, n);
+          if (!next) break;
+          cols = next;
+          writeCols(cols);
+        }
+        lastCols = cols;
+        syncCardScroll();
+      }
+      cards.addEventListener('scroll', syncCardScroll, { passive: true });
+      window.addEventListener('resize', layoutCards);
+      if (window.ResizeObserver) new ResizeObserver(layoutCards).observe(cards);
+      requestAnimationFrame(layoutCards);
+
+      const sceneCount = document.getElementById('vp-scenes-count');
+      if (sceneCount) sceneCount.textContent = ACCOUNTS.length + ' 个场景';
+
+      // ---- 调控结果：接收数字孪生页（Vue 外壳）推送的后台下发结果 ----
+      const hud = document.getElementById('twin-hud');
+      const hudLive = document.getElementById('hud-live');
+      const hudFold = document.getElementById('hud-fold');
+      const hudPlan = document.getElementById('hud-plan');
+      const hudMw = document.getElementById('hud-mw');
+      const hudMeter = document.getElementById('hud-meter');
+      const hudDevices = document.getElementById('hud-devices');
+      const hudSync = document.getElementById('hud-sync');
+      let lastPayload = null;
+
+      document.getElementById('hud-toggle').addEventListener('click', () => {
+        const folded = hud.classList.toggle('is-folded');
+        hudFold.textContent = folded ? '展开' : '收起';
+      });
+
+      function toText(v, digits, suffix) {
+        const n = Number(v);
+        if (v === null || v === undefined || v === '' || !Number.isFinite(n)) return null;
+        return n.toFixed(digits) + (suffix || '');
+      }
+
+      function render(payload) {
+        const planNo = typeof payload.planNo === 'string' ? payload.planNo : '';
+        hud.hidden = false;
+        hudLive.classList.toggle('is-live', !!planNo);
+        hudMw.textContent = toText(payload.downMw, 3, '') || '—';
+        hudPlan.textContent = planNo ? planNo + (payload.planName ? ' · ' + payload.planName : '') : '暂无下发记录';
+        hudPlan.title = hudPlan.textContent;
+        hudMeter.textContent = typeof payload.meterNames === 'string' && payload.meterNames ? payload.meterNames : '--';
+        hudMeter.title = hudMeter.textContent;
+
+        // 设备名称来自后台台账，一律用 textContent 写入，不拼 HTML
+        hudDevices.textContent = '';
+        const devices = Array.isArray(payload.devices) ? payload.devices : [];
+        devices.forEach(d => {
+          const row = document.createElement('div');
+          row.className = 'hud-device';
+          const name = document.createElement('span');
+          name.className = 'dname';
+          name.textContent = typeof d.deviceName === 'string' && d.deviceName ? d.deviceName : '未命名设备';
+          row.appendChild(name);
+          [['socPct', 0, '%'], ['setpoint', 1, '℃'], ['powerMw', 3, 'MW']].forEach(([key, digits, suffix], i) => {
+            const text = toText(d[key], digits, suffix);
+            if (!text) return;
+            const val = document.createElement('span');
+            val.className = 'dval' + (i === 1 ? ' temp' : i === 2 ? ' power' : '');
+            val.textContent = text;
+            row.appendChild(val);
+          });
+          hudDevices.appendChild(row);
+        });
+
+        const t = Number(payload.syncedAt);
+        if (Number.isFinite(t) && t > 0) {
+          const d = new Date(t);
+          const p = n => String(n).padStart(2, '0');
+          const focus = typeof payload.focusType === 'string' && payload.focusType
+            ? (' · 已定位' + ({ CHARGE: '充电站', STORAGE: '储能', LOAD: '中央空调', PV: '屋顶光伏' }[payload.focusType] || payload.focusType))
+            : '';
+          hudSync.textContent = '同步于 '
+            + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds()) + focus;
+        } else {
+          hudSync.textContent = '等待调度页推送…';
+        }
+      }
+
+      function relay(payload) {
+        if (!frame || !frame.contentWindow) return;
+        try {
+          frame.contentWindow.postMessage({ type: 'vpp:twin-sync', payload: payload }, window.location.origin);
+        } catch (e) {
+          // 场景页正在切换，忽略
+        }
+      }
+
+      // 场景页切换/重新加载后，把最近一次结果补推给新的三维页面
+      frame.addEventListener('load', () => { if (lastPayload) relay(lastPayload); });
 
       window.addEventListener('message', event => {
-        if (event.data?.type !== 'vpp-config') return;
+        if (event.origin !== window.location.origin) return;
+        const msg = event.data;
+        if (!msg || msg.type !== 'vpp:twin-sync') return;
+        const payload = msg.payload || {};
+        lastPayload = payload;
+        render(payload);
+        relay(payload);
+      });
+
+      window.addEventListener('message', event => {
+        if (!event.data || event.data.type !== 'vpp-config') return;
         const child = frame.contentWindow;
         if (child) child.postMessage(event.data, '*');
+      });
+
+      function pageKey(url) {
+        if (!url) return '';
+        try {
+          const u = new URL(url, window.location.href);
+          return u.pathname + u.search;
+        } catch (e) {
+          return url;
+        }
+      }
+
+      function leaveScene() {
+        if (!launch.classList.contains('is-gone')) return;
+        launch.classList.remove('is-gone');
+        document.body.classList.remove('is-scene');
+        postSceneState(false);
+      }
+
+      // Esc 从场景退回入口页（卡片墙）。单户号页在 iframe 里也会 postMessage 上来。
+      window.addEventListener('keydown', e => {
+        if (e.key !== 'Escape') return;
+        leaveScene();
+      });
+      window.addEventListener('message', event => {
+        if (event.origin !== window.location.origin) return;
+        if (!event.data || event.data.type !== 'vpp:exit-scene') return;
+        leaveScene();
+      });
+
+      /* 外层 Vue 场景顶栏的「户号切换」：
+         - vpp:want-accounts —— iframe 重新加载后，补发一次户号清单（Vue 那边可能先挂载）
+         - vpp:select-account —— 切到指定户号，顺手把人带进场景 */
+      window.addEventListener('message', event => {
+        if (event.origin !== window.location.origin) return;
+        const msg = event.data;
+        if (!msg) return;
+        if (msg.type === 'vpp:want-accounts') {
+          postAccountState();
+          postBarSlot();
+          return;
+        }
+        if (msg.type === 'vpp:want-bar-slot') {
+          postBarSlot();
+          requestAnimationFrame(postBarSlot);
+          return;
+        }
+        if (msg.type === 'vpp:select-account' && msg.accountId && byId(msg.accountId)) {
+          selectAccount(msg.accountId, true);
+          return;
+        }
+        /* 外层导航栏的户号下拉只有 meterNo：翻成户号 id 再切。
+           已经在场景里就跟着换场景；还停在入口页就只记下选中项，
+           不做「自动把人拽进场景」——页面加载时 Vue 会补推一次当前户号，那样会误跳。 */
+        if (msg.type === 'vpp:select-meter' && msg.meterNo) {
+          const hit = Object.keys(ACCOUNT_METER_NO).find(id => ACCOUNT_METER_NO[id] === msg.meterNo);
+          if (hit) selectAccount(hit, document.body.classList.contains('is-scene'));
+        }
       });
     })();
   </script>

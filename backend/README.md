@@ -9,6 +9,42 @@
 	<a href="https://gitee.com/y_project/RuoYi-Vue/blob/master/LICENSE"><img src="https://img.shields.io/github/license/mashape/apistatus.svg"></a>
 </p>
 
+## 聚能云枢 · 15 分钟跑起全流程
+
+本项目（虚拟电厂「聚能云枢」）在 RuoYi 基础框架上扩展了业务模块。**完整部署步骤、环境变量清单、演示模式开关见 [`docs/部署与环境配置.md`](../docs/部署与环境配置.md)。**
+
+最快路径：
+
+```bash
+# 1) 建库并导入脚本（字符集 utf8mb4）
+mysql -u root -p -e "CREATE DATABASE IF NOT EXISTS gatherenergy DEFAULT CHARSET utf8mb4 COLLATE utf8mb4_general_ci;"
+mysql -u root -p gatherenergy < sql/ry_20260417.sql
+mysql -u root -p gatherenergy < sql/quartz.sql
+
+# 1b) 业务主脚本 vpp_v1.sql，再按文件名顺序导入其余 vpp_*.sql（开发期增量脚本：菜单、字段、权限）
+mysql -u root -p gatherenergy < sql/vpp_v1.sql
+for f in $(ls sql/vpp_*.sql | grep -v 'vpp_v1.sql'); do mysql -u root -p gatherenergy < "$f"; done
+
+# 2) 配置环境变量（必填：VPP_DB_URL / VPP_DB_USERNAME / VPP_DB_PASSWORD / RUOYI_TOKEN_SECRET）
+export VPP_DB_URL="jdbc:mysql://127.0.0.1:3306/gatherenergy?useUnicode=true&characterEncoding=utf8&zeroDateTimeBehavior=convertToNull&useSSL=false&serverTimezone=GMT%2B8&allowPublicKeyRetrieval=true"
+export VPP_DB_USERNAME=root
+export VPP_DB_PASSWORD=你的密码
+export RUOYI_TOKEN_SECRET=$(openssl rand -hex 32)
+
+# 3) 把 MySQL 时区设为东八区（否则当日曲线、结算日期会整体错 8 小时）
+mysql -u root -p -e "SET GLOBAL time_zone = '+08:00'; SELECT NOW(), CURDATE();"
+
+# 4) 启动后端（8080）
+mvn -pl ruoyi-admin -am spring-boot:run
+
+# 5) 启动前端（vite 端口 80，已代理后端 8080）
+cd ../frontend && npm install --registry=https://registry.npmmirror.com && npm run dev
+```
+
+打开 http://localhost → 登录后进入 **电网调控需求** 页点「演示一键执行」，能看到结果卡（削峰目标 / 实际执行 / 结算净额 / 碳减排）即算跑通。
+
+> 仓库内不保存任何明文口令，数据库、JWT 密钥、DeepSeek Key、网关上报令牌全部通过环境变量注入。
+
 ## 平台简介
 
 若依是一套全部开源的快速开发平台，毫无保留给个人及企业免费使用。

@@ -1,8 +1,10 @@
 package com.ruoyi.web.controller.vpp;
 
 import java.util.List;
+import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -25,6 +27,7 @@ import com.ruoyi.system.service.IVppSchemeService;
  * 编制时按方案模式把目标 MW 分摊到各户号并生成调控计划。
  * 前端：电网调控需求、调控方案库；路径：/vpp/gov
  */
+@Validated
 @RestController
 @RequestMapping("/vpp/gov")
 public class VppGovController extends BaseController
@@ -92,7 +95,7 @@ public class VppGovController extends BaseController
     @PreAuthorize("@ss.hasPermi('vpp:demand:add')")
     @Log(title = "电网调控需求", businessType = BusinessType.INSERT)
     @PostMapping("/demand")
-    public AjaxResult addDemand(@RequestBody VppGovDemand demand)
+    public AjaxResult addDemand(@Valid @RequestBody VppGovDemand demand)
     {
         demand.setCreateBy(getUsername());
         return toAjax(schemeService.insertDemand(demand));
@@ -101,7 +104,7 @@ public class VppGovController extends BaseController
     @PreAuthorize("@ss.hasPermi('vpp:demand:edit')")
     @Log(title = "电网调控需求", businessType = BusinessType.UPDATE)
     @PutMapping("/demand")
-    public AjaxResult editDemand(@RequestBody VppGovDemand demand)
+    public AjaxResult editDemand(@Valid @RequestBody VppGovDemand demand)
     {
         demand.setUpdateBy(getUsername());
         return toAjax(schemeService.updateDemand(demand));
@@ -131,5 +134,20 @@ public class VppGovController extends BaseController
     {
         int n = schemeService.dispatchDemand(demandId, getUsername());
         return success("已下发 " + n + " 条计划");
+    }
+
+    @PreAuthorize("@ss.hasPermi('vpp:demand:dispatch')")
+    @Log(title = "电网需求一键执行", businessType = BusinessType.UPDATE)
+    @PutMapping("/demand/execute/{demandId}")
+    public AjaxResult executeDemand(@PathVariable Long demandId)
+    {
+        return success(schemeService.executeDemand(demandId, getUsername()));
+    }
+
+    @PreAuthorize("@ss.hasPermi('vpp:demand:query')")
+    @GetMapping("/demand/alloc/{demandId}")
+    public AjaxResult allocationDetail(@PathVariable Long demandId)
+    {
+        return success(schemeService.allocationDetail(demandId));
     }
 }

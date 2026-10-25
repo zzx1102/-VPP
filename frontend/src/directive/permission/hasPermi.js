@@ -4,11 +4,18 @@
  */
 import useUserStore from '@/store/modules/user'
 
+// VPP-MODULE: 演示模式（只读）下统一隐藏删除类按钮，
+// 判定规则与后端 PermissionService#blockedInDemo 保持一致
+const DEMO_BLOCKED_SUFFIX = [':remove', ':delete', ':clean', ':truncate', ':empty']
+
 export default {
   mounted(el, binding, vnode) {
     const { value } = binding
     const all_permission = "*:*:*"
-    const permissions = useUserStore().permissions
+    const store = useUserStore()
+    const permissions = store.demoReadOnly
+      ? (store.permissions || []).filter(p => !DEMO_BLOCKED_SUFFIX.some(s => String(p).endsWith(s)))
+      : (store.permissions || [])
 
     if (value && value instanceof Array && value.length > 0) {
       const permissionFlag = value

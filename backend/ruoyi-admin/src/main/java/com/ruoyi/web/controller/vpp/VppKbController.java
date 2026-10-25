@@ -2,8 +2,10 @@ package com.ruoyi.web.controller.vpp;
 
 import java.util.List;
 import java.util.Map;
+import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -26,6 +28,7 @@ import com.ruoyi.system.service.IVppKbService;
  * VPP-调控知识库、服务助手问答、规则建议接口。
  * 前端：智能调控 / 调控与电价知识库、服务助手、调控规则建议；路径：/vpp/kb
  */
+@Validated
 @RestController
 @RequestMapping("/vpp/kb")
 public class VppKbController extends BaseController
@@ -52,7 +55,7 @@ public class VppKbController extends BaseController
     @PreAuthorize("@ss.hasPermi('vpp:kb:add')")
     @Log(title = "调控与电价知识库", businessType = BusinessType.INSERT)
     @PostMapping
-    public AjaxResult add(@RequestBody VppKbArticle article)
+    public AjaxResult add(@Valid @RequestBody VppKbArticle article)
     {
         article.setCreateBy(getUsername());
         return toAjax(kbService.insert(article));
@@ -61,7 +64,7 @@ public class VppKbController extends BaseController
     @PreAuthorize("@ss.hasPermi('vpp:kb:edit')")
     @Log(title = "调控与电价知识库", businessType = BusinessType.UPDATE)
     @PutMapping
-    public AjaxResult edit(@RequestBody VppKbArticle article)
+    public AjaxResult edit(@Valid @RequestBody VppKbArticle article)
     {
         article.setUpdateBy(getUsername());
         return toAjax(kbService.update(article));

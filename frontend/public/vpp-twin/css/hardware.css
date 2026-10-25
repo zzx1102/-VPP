@@ -17,8 +17,11 @@ html, body { height: 100%; font-family: "Microsoft YaHei", "PingFang SC", sans-s
 /* ===== 顶栏 ===== */
 #topbar {
   height: 56px; display: flex; align-items: center; gap: 24px;
-  background: var(--panel); border-bottom: 1px solid var(--border); padding: 0 310px 0 16px;
+  background: var(--panel); border-bottom: 1px solid var(--border); padding: 0 16px;
 }
+/* 嵌在沙盘外壳里：右上角留给外层的「户号切换」（详情面板在顶栏下方，不占这条带）。
+   独立打开时用满整行，不留空 */
+body.is-embedded #topbar { padding-right: 310px; }
 .logo { font-size: 16px; font-weight: 700; white-space: nowrap; }
 .stats { display: flex; gap: 20px; flex: 1; justify-content: center; }
 .stat { display: flex; flex-direction: column; align-items: center; min-width: 86px; }
@@ -199,8 +202,27 @@ input[type="range"] { width: 100%; accent-color: var(--blue); }
 ::-webkit-scrollbar { width: 6px; }
 ::-webkit-scrollbar-thumb { background: #d3dae5; border-radius: 3px; }
 
+/* 1440 以下（沙盘 iframe 最常见的就是 1240～1400）顶栏开始挤：
+   先收紧间距和字号，别让「AI 生成组件 / 保存场景 / 清空」折成两行 */
+@media (max-width: 1440px) {
+  #topbar { gap: 14px; }
+  .logo { font-size: 14px; }
+  .stats { gap: 12px; }
+  .stat { min-width: 70px; }
+  .stat-value { font-size: 15px; }
+  .top-actions { gap: 6px; }
+  .btn { padding: 6px 9px; font-size: 12px; }
+}
+@media (max-width: 1280px) {
+  body.is-embedded #topbar { padding-right: 280px; }
+  #topbar { gap: 10px; }
+  .stats { gap: 8px; }
+  .stat { min-width: 62px; }
+  /* 蜂鸣器状态在场景里看得见，顶栏先让位，保住按钮不换行 */
+  .stat:last-child { display: none; }
+}
 @media (max-width: 900px) {
-  #topbar { padding-right: 16px; }
+  #topbar, body.is-embedded #topbar { padding-right: 16px; }
   .top-actions { display: none; }
   .stats { gap: 8px; }
   #library { width: 170px; }

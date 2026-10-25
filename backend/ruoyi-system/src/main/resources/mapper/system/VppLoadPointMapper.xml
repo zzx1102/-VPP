@@ -95,10 +95,13 @@
         order by l.meter_id
     </select>
 
+    <!-- 与按户号口径一致：排放/减排只计非光伏；绿电只计光伏实际发电 -->
     <select id="selectCarbonByDay" resultType="java.util.HashMap">
         select date_format(l.trade_date, '%Y-%m-%d') as tradeDate,
-               sum(ifnull(l.actual_mw, 0)) as sumActualMw,
-               sum(ifnull(l.actual_after_mw, ifnull(l.actual_mw, 0))) as sumAfterMw,
+               sum(case when ifnull(m.resource_type, '') = 'PV' then 0
+                        else ifnull(l.actual_after_mw, ifnull(l.actual_mw, 0)) end) as sumLoadAfterMw,
+               sum(case when ifnull(m.resource_type, '') = 'PV' then 0
+                        else greatest(ifnull(l.actual_mw, 0) - ifnull(l.actual_after_mw, ifnull(l.actual_mw, 0)), 0) end) as sumLoadCutMw,
                sum(case when ifnull(m.resource_type, '') = 'PV' then ifnull(l.actual_mw, 0) else 0 end) as sumPvMw
         from vpp_load_point l
         left join vpp_meter m on m.meter_id = l.meter_id

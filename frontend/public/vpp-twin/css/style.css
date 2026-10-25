@@ -6,7 +6,7 @@ button { font:inherit; }
 #site-viewport { position:absolute; inset:0; }
 #site-viewport canvas { display:block; width:100%; height:100%; cursor:grab; }
 #site-viewport canvas:active { cursor:grabbing; }
-.site-topbar { position:absolute; top:18px; left:22px; right:22px; height:58px; display:flex; align-items:center; gap:18px; padding:0 320px 0 18px; background:var(--panel); border:1px solid var(--line); border-radius:12px; box-shadow:0 12px 28px rgba(22,63,57,.1); backdrop-filter:blur(16px); }
+.site-topbar { position:absolute; top:18px; left:22px; right:22px; height:58px; display:flex; align-items:center; gap:18px; padding:0 18px; background:var(--panel); border:1px solid var(--line); border-radius:12px; box-shadow:0 12px 28px rgba(22,63,57,.1); backdrop-filter:blur(16px); }
 .site-brand { display:flex; align-items:center; gap:10px; min-width:360px; }
 .site-brand-mark { display:grid; place-items:center; width:30px; height:30px; border:1px solid rgba(36,168,121,.4); border-radius:8px; color:var(--green); font-size:23px; font-weight:700; }
 .site-brand strong { display:block; font-size:16px; letter-spacing:.01em; }
@@ -42,3 +42,27 @@ button { font:inherit; }
 .site-alarm.visible { opacity:1; transform:translate(-50%, 0); }
 .site-footer { position:absolute; z-index:3; left:22px; right:22px; bottom:16px; display:flex; justify-content:space-between; color:#60736f; font-size:11px; pointer-events:none; }
 @media (max-width:900px) { .site-topbar { left:10px; right:10px; gap:9px; padding-right:12px; } .site-brand { min-width:0; flex:1; } .site-brand strong { font-size:13px; } .site-status { display:none; } .site-actions .site-button { padding:6px 7px; font-size:10px; } .site-metrics-panel { top:88px; left:10px; width:calc(100% - 20px); } .site-detail-panel { top:auto; left:10px; right:10px; bottom:36px; width:auto; min-height:0; max-height:190px; overflow:auto; } .site-footer { display:none; } }
+
+/* 嵌在沙盘外壳里：右上角留给外层「户号切换」；独立打开时用满整行 */
+body.is-embedded .site-topbar { padding-right: 320px; }
+/* 1240 左右是沙盘 iframe 的常见宽度，顶栏里 3 个按钮 + 状态 + 长标题会互相挤 */
+@media (max-width: 1300px) {
+  .site-topbar { gap: 12px; }
+  .site-brand { min-width: 0; }
+  .site-brand strong { font-size: 14px; }
+  .site-brand small { display: none; }
+  .site-button { padding: 6px 9px; font-size: 11.5px; }
+  body.is-embedded .site-topbar { padding-right: 300px; }
+  .site-metrics-panel { width: 360px; }
+}
+
+/* ≤900 顶栏本来就要换行排布，嵌入态也别再留 320px */
+@media (max-width: 900px) {
+  body.is-embedded .site-topbar { padding-right: 12px; }
+}
+
+/* 窄于 900 时外层「户号切换」已经收窄成「圆点 + 箭头」（约 42px），
+   所以这里别把预留砍到 12px —— 那样两边就会叠在一起。留 56px 刚好避开 */
+@media (max-width: 900px) {
+  body.is-embedded .site-topbar { padding-right: 56px; }
+}

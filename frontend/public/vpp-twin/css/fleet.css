@@ -1,0 +1,86 @@
+/* ============================================================
+   全域站群 · 多户号聚合沙盘
+   只写 park.css 没覆盖到的部分：视口 id / 六格指标条 / 站群清单。
+   基础面板、按钮、图例、pk-bare 全部沿用 park.css。
+   ============================================================ */
+
+#fleet-viewport { position: absolute; inset: 0; }
+#fleet-viewport canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+#fleet-viewport canvas:active { cursor: grabbing; }
+
+/* 六格指标条：park.css 是按五格排的，这里把每格的内边距压窄一点 */
+.ff-stats .pk-stat { padding: 0 9px; }
+.ff-stats .pk-stat b { font-size: 14px; }
+.ff-stats .pk-stat:first-child b { color: #9fe4ff; }
+
+/* 右侧面板高一些：详情 + 清单 + 数据源三段 */
+.ff-side { max-height: calc(100vh - 118px); overflow: auto; }
+.ff-side::-webkit-scrollbar { width: 6px; }
+.ff-side::-webkit-scrollbar-thumb { border-radius: 3px; background: rgba(74, 168, 214, .28); }
+
+/* ---------------- 站群清单 ---------------- */
+.ff-chips {
+  display: grid;
+  /* 单列：站名多为 5~6 字，2 列时每格只有 150px，必然被省略号截掉 */
+  grid-template-columns: 1fr;
+  gap: 4px;
+  margin-top: 8px;
+}
+.ff-chip {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px solid rgba(74, 168, 214, .2);
+  border-radius: 6px;
+  background: rgba(13, 36, 54, .7);
+  color: #bcd8ec;
+  font: 11.5px "Microsoft YaHei", sans-serif;
+  text-align: left;
+  cursor: pointer;
+  transition: .15s ease;
+}
+.ff-chip:hover {
+  border-color: var(--c);
+  background: rgba(26, 62, 86, .9);
+  color: #fff;
+}
+.ff-chip i {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--c);
+  box-shadow: 0 0 7px var(--c);
+}
+.ff-chip b {
+  overflow: hidden;
+  flex: 1 1 auto;
+  min-width: 0;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ff-chip em {
+  flex: 0 0 auto;
+  color: #8fb0c8;
+  font: 600 10px Consolas, monospace;
+  font-style: normal;
+}
+
+@media (max-width: 900px) {
+  .ff-side { max-height: 46vh; }
+}
+
+/* ---------------- 详情面板：进入单户号 ---------------- */
+/* 主按钮用该站的资源色描边，视觉上"这是下一步动作"，和下面的返回按钮区分开 */
+.ff-detail-actions { display: flex; flex-direction: column; gap: 0; }
+.ff-detail-actions .pk-detail-btn { margin-top: 8px; }
+.pk-detail-btn.is-primary {
+  border-color: rgba(94, 200, 240, .55);
+  background: linear-gradient(180deg, rgba(37, 106, 148, .95), rgba(20, 63, 92, .95));
+  color: #eaf7ff;
+  font-weight: 600;
+}
+.pk-detail-btn.is-primary:hover { border-color: #7fe3ff; background: #1b567f; }

@@ -50,12 +50,16 @@ export default defineConfig(({ mode, command }) => {
         '/dev-api': {
           target: baseUrl,
           changeOrigin: true,
+          timeout: 180000,
+          proxyTimeout: 180000,
           rewrite: (p) => p.replace(/^\/dev-api/, '')
         },
         // 兼容生产包前缀，避免本地误用 /prod-api 时打到前端自己
         '/prod-api': {
           target: baseUrl,
           changeOrigin: true,
+          timeout: 180000,
+          proxyTimeout: 180000,
           rewrite: (p) => p.replace(/^\/prod-api/, '')
         },
          // springdoc proxy

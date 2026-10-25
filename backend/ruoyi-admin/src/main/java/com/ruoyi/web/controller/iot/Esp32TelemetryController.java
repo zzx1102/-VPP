@@ -34,6 +34,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 import com.ruoyi.common.annotation.Anonymous;
+import com.ruoyi.common.annotation.RateLimiter;
 import com.ruoyi.common.core.controller.BaseController;
 import com.ruoyi.common.core.domain.AjaxResult;
 
@@ -55,6 +56,7 @@ public class Esp32TelemetryController extends BaseController
     }
 
     @Anonymous
+    @RateLimiter(time = 60, count = 300)
     @PostMapping("/telemetry")
     @Transactional(rollbackFor = Exception.class)
     public ResponseEntity<AjaxResult> receive(@RequestHeader(value = "X-Gateway-Token", required = false) String token,

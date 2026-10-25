@@ -1,6 +1,7 @@
 package com.ruoyi.system.service;
 
 import java.util.List;
+import java.util.Map;
 import com.ruoyi.system.domain.VppControlScheme;
 import com.ruoyi.system.domain.VppGovDemand;
 
@@ -31,4 +32,10 @@ public interface IVppSchemeService
 
     /** Dispatch all DRAFT plans linked to this demand */
     int dispatchDemand(Long demandId, String username);
+
+    /** One-click demo: allocate -> dispatch -> summarize KPI for the demand */
+    Map<String, Object> executeDemand(Long demandId, String username);
+
+    /** Allocation breakdown per meter, explaining weights and capacity source */
+    Map<String, Object> allocationDetail(Long demandId);
 }

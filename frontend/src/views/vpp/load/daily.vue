@@ -27,6 +27,14 @@
       </el-form-item>
       <el-form-item>
         <el-button type="primary" icon="Search" :loading="loading" @click="handleQuery(false, false)">查询</el-button>
+        <el-button
+          v-hasPermi="['vpp:load:demo']"
+          type="warning"
+          plain
+          icon="RefreshLeft"
+          :loading="initing"
+          @click="confirmInitDemo"
+        >重置演示数据</el-button>
       </el-form-item>
     </el-form>
 
@@ -274,10 +282,14 @@ function loadMeters() {
   })
 }
 
+function onResize() {
+  if (chart) chart.resize()
+}
+
 function ensureChart() {
   if (!chart && chartRef.value) {
     chart = echarts.init(chartRef.value)
-    window.addEventListener('resize', () => chart && chart.resize())
+    window.addEventListener('resize', onResize)
   }
   return chart
 }
@@ -451,6 +463,13 @@ function handleQuery(autoGen, silent) {
     .finally(() => { if (!silent) loading.value = false })
 }
 
+function confirmInitDemo() {
+  // 演示数据是按交易日覆盖写入的，重跑会刷新该日 SIM 曲线，先让用户确认
+  proxy.$modal.confirm('将按当前交易日重新生成示例户号与负荷曲线（覆盖该日已有 SIM 数据），确定继续？')
+    .then(() => handleInitDemo())
+    .catch(() => {})
+}
+
 function handleInitDemo() {
   initing.value = true
   initDemo(query.tradeDate || todayStr())
@@ -499,6 +518,7 @@ onActivated(() => {
 onDeactivated(() => stopLive())
 onBeforeUnmount(() => {
   stopLive()
+  window.removeEventListener('resize', onResize)
   if (chart) { chart.dispose(); chart = null }
 })
 </script>

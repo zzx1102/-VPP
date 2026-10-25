@@ -28,3 +28,13 @@ export function delPlan(id) {
 export function listExecution(query) {
   return request({ url: '/vpp/control/execution/list', method: 'get', params: query })
 }
+
+/** 调控成绩单：一次调控的计划/执行/结算/碳排汇总 */
+export function getPlanReport(planId) {
+  return request({ url: '/vpp/control/plan/' + planId + '/report', method: 'get' })
+}
+
+/** 同一需求下的策略对照：只读复用成绩单口径 */
+export function getPlanComparison(planId) {
+  return request({ url: '/vpp/control/plan/' + planId + '/comparison', method: 'get' })
+}

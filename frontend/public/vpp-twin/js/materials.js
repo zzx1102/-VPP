@@ -15,7 +15,10 @@ export const SURFACE = {
   glass:        { metalness: 0.12, roughness: 0.07, envMapIntensity: 1.8 },
   rubber:       { metalness: 0.0,  roughness: 0.88, envMapIntensity: 0.45 },
   pcb:          { metalness: 0.22, roughness: 0.52, envMapIntensity: 0.9 },
-  solarCell:    { metalness: 0.62, roughness: 0.11, envMapIntensity: 1.9 },
+  // 电池片原来 envMapIntensity 1.9 + metalness 0.62 + roughness 0.11，
+  // 在这种摄影棚环境下等于一面镜子，深蓝电池片直接反射成一块白板，
+  // 整块光伏板在画面里就是一团白色，看不出是光伏。压低反射后才见蓝。
+  solarCell:    { metalness: 0.42, roughness: 0.2, envMapIntensity: 0.85 },
   gold:         { metalness: 1.0,  roughness: 0.2,  envMapIntensity: 1.7 },
   copper:       { metalness: 1.0,  roughness: 0.28, envMapIntensity: 1.5 },
   concrete:     { metalness: 0.04, roughness: 0.82, envMapIntensity: 0.55 },

@@ -89,4 +89,18 @@ public class VppControlController extends BaseController
         List<VppControlExecution> list = controlService.selectExecutionList(query);
         return getDataTable(list);
     }
+
+    @PreAuthorize("@ss.hasPermi('vpp:plan:query')")
+    @GetMapping("/plan/{planId}/report")
+    public AjaxResult planReport(@PathVariable Long planId)
+    {
+        return success(controlService.selectPlanReport(planId));
+    }
+
+    @PreAuthorize("@ss.hasPermi('vpp:plan:query')")
+    @GetMapping("/plan/{planId}/comparison")
+    public AjaxResult planComparison(@PathVariable Long planId)
+    {
+        return success(controlService.selectPlanComparison(planId));
+    }
 }

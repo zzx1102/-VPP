@@ -1,0 +1,345 @@
+/* ============================================================
+   户号03 · 商业综合体源荷储沙盘
+   深蓝工业主题，和 hardware 场景保持同一套色感，但不复用它的组件类，
+   避免以后改其中一个把另一个带崩。
+   ============================================================ */
+:root {
+  --pk-bg: #061826;
+  --pk-panel: rgba(8, 25, 39, .82);
+  --pk-panel-solid: #0a1e2e;
+  --pk-line: rgba(74, 168, 214, .26);
+  --pk-line-soft: rgba(74, 168, 214, .12);
+  --pk-text: #e6f4ff;
+  --pk-muted: #8fb0c8;
+  --pk-accent: #2bd6ff;
+  --pk-warm: #f5a44a;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--pk-bg);
+  color: var(--pk-text);
+  font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+}
+
+.pk-app { position: relative; width: 100%; height: 100%; overflow: hidden; }
+
+#park-viewport { position: absolute; inset: 0; }
+#park-viewport canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+#park-viewport canvas:active { cursor: grabbing; }
+
+/* ---------------- 顶部指标条 ---------------- */
+.pk-bar {
+  position: absolute;
+  z-index: 5;
+  top: 10px;
+  left: 12px;
+  right: 12px;
+  height: 58px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 0 16px;
+  border: 1px solid var(--pk-line);
+  border-radius: 10px;
+  background: var(--pk-panel);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, .34);
+  backdrop-filter: blur(14px);
+}
+/* 嵌进沙盘外壳时，右上角要空出来给外层 Vue 的「户号切换」；
+   独立打开（直接开 meter.html / bizpark.html）时不该白留这 274px，
+   由页面脚本按 window.parent 判断后加 is-embedded */
+.pk-app.is-embedded .pk-bar { right: 274px; }
+
+.pk-brand { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+.pk-mark {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 1px solid rgba(43, 214, 255, .45);
+  border-radius: 8px;
+  color: var(--pk-accent);
+  font-size: 19px;
+  font-weight: 700;
+}
+.pk-brand strong { display: block; font-size: 14px; letter-spacing: .02em; }
+.pk-brand small { display: block; margin-top: 2px; color: var(--pk-muted); font-size: 10px; letter-spacing: .09em; }
+
+.pk-stats { display: flex; align-items: stretch; gap: 0; flex: 1; min-width: 0; }
+.pk-stat {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0 12px;
+  border-left: 1px solid var(--pk-line-soft);
+}
+.pk-stat:first-child { border-left: 0; padding-left: 4px; }
+.pk-stat small {
+  display: block;
+  color: var(--pk-muted);
+  font-size: 10px;
+  letter-spacing: .06em;
+  white-space: nowrap;
+}
+.pk-stat b {
+  display: block;
+  margin-top: 3px;
+  overflow: hidden;
+  color: #cfeaff;
+  font: 600 15px Consolas, "Courier New", monospace;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pk-stat.is-warm b { color: var(--pk-warm); }
+.pk-stat b.is-live { color: #ff8a5c; text-shadow: 0 0 12px rgba(255, 138, 92, .55); }
+.pk-stat b[data-dir="out"] { color: #ff9d7a; }
+.pk-stat b[data-dir="in"] { color: #6fe0b8; }
+.pk-stat b[data-mode="放电"] { color: #ff9d7a; }
+.pk-stat b[data-mode="充电"] { color: #6fe0b8; }
+
+/* 储能格：内容比其他格长一截，加宽 + 拆成「主值 / SOC 小字」两段。
+   主值 flex 不收缩，SOC 先让位——宁可 SOC 被省略，也不能让功率看不全。 */
+.pk-stat.is-storage { flex: 1.5 1 0; }
+.pk-stat.is-storage b {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  text-overflow: clip;
+}
+.pk-stat.is-storage b > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pk-stat.is-storage b > .v { flex: 0 0 auto; }
+.pk-stat.is-storage b > .u {
+  flex: 0 1 auto;
+  min-width: 0;
+  color: var(--pk-muted);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+.pk-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.pk-mode {
+  padding: 4px 9px;
+  border: 1px solid rgba(245, 164, 74, .45);
+  border-radius: 999px;
+  color: #ffc98a;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.pk-mode[data-mode="live"] {
+  border-color: rgba(69, 211, 160, .5);
+  color: #6fe8bb;
+}
+.pk-btn {
+  padding: 7px 11px;
+  border: 1px solid rgba(94, 200, 240, .38);
+  border-radius: 7px;
+  background: rgba(13, 42, 63, .9);
+  color: #dff3ff;
+  font: 12px "Microsoft YaHei", sans-serif;
+  cursor: pointer;
+  transition: .16s ease;
+}
+.pk-btn:hover { border-color: #5ec8f0; background: #174366; color: #fff; }
+
+/* ---------------- 右侧详情 ---------------- */
+.pk-side {
+  position: absolute;
+  z-index: 5;
+  top: 78px;
+  right: 14px;
+  width: 268px;
+  /* 台账行数跟着户号类型变（储能多两行、充电多两行），矮视口下会顶出屏幕。
+     整块给高度上限 + 竖排 flex：只有中间的户号清单让位滚动，
+     「数据源 / 时间」永远留在面板底部 */
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100% - 78px - 46px);
+  overflow: hidden;
+  padding: 13px 14px 14px;
+  border: 1px solid var(--pk-line);
+  border-radius: 10px;
+  background: var(--pk-panel);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, .34);
+  backdrop-filter: blur(14px);
+}
+.pk-side .ff-chips {
+  flex: 1 1 auto;
+  min-height: 54px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.pk-side .ff-chips::-webkit-scrollbar { width: 5px; }
+.pk-side .ff-chips::-webkit-scrollbar-track { background: transparent; }
+.pk-side .ff-chips::-webkit-scrollbar-thumb {
+  border-radius: 3px;
+  background: rgba(74, 168, 214, .26);
+}
+.pk-side .ff-chips:hover::-webkit-scrollbar-thumb { background: rgba(74, 168, 214, .45); }
+/* 清单还有内容没露出来时底边渐隐，半截的户号才不像"被裁坏"；
+   已经滚下去了就两头都渐隐（否则顶上那半截是硬切口） */
+.pk-side .ff-chips.is-more {
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 20px), transparent 100%);
+}
+.pk-side .ff-chips.is-more.is-scrolled {
+  mask-image: linear-gradient(to bottom, transparent 0, #000 14px, #000 calc(100% - 20px), transparent 100%);
+}
+.pk-kicker {
+  color: var(--pk-muted);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: .12em;
+}
+.pk-empty {
+  margin: 16px 0 6px;
+  color: var(--pk-muted);
+  font-size: 12px;
+  line-height: 1.9;
+  text-align: center;
+}
+.pk-detail-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-top: 11px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--pk-line-soft);
+}
+.pk-detail-icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid color-mix(in srgb, var(--pk-accent) 40%, transparent);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--pk-accent) 14%, transparent);
+  font-size: 16px;
+}
+.pk-detail-head strong { display: block; font-size: 13px; }
+.pk-detail-head small { display: block; margin-top: 2px; color: var(--pk-muted); font-size: 10px; }
+
+.pk-detail-rows { margin-top: 4px; }
+.pk-detail-rows div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 0;
+  border-bottom: 1px solid rgba(74, 168, 214, .09);
+  font-size: 11px;
+}
+.pk-detail-rows span { color: var(--pk-muted); flex-shrink: 0; }
+.pk-detail-rows b {
+  overflow: hidden;
+  color: #cbe8fb;
+  font-weight: 600;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pk-detail-btn {
+  width: 100%;
+  margin-top: 11px;
+  padding: 7px 10px;
+  border: 1px solid rgba(74, 168, 214, .3);
+  border-radius: 7px;
+  background: rgba(18, 52, 76, .75);
+  color: #bfe5fb;
+  font: 12px "Microsoft YaHei", sans-serif;
+  cursor: pointer;
+}
+.pk-detail-btn:hover { border-color: #5ec8f0; color: #fff; background: #174366; }
+
+.pk-meta { margin-top: 8px; }
+.pk-meta div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 0;
+  font-size: 11px;
+}
+.pk-meta span { color: var(--pk-muted); flex-shrink: 0; }
+.pk-meta b {
+  overflow: hidden;
+  color: #b9d8ec;
+  font: 600 11px Consolas, "Microsoft YaHei", monospace;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------------- 底部：图例 + 操作提示 ---------------- */
+.pk-foot {
+  position: absolute;
+  z-index: 4;
+  left: 14px;
+  right: 14px;
+  bottom: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  pointer-events: none;
+  font-size: 11px;
+  color: rgba(150, 182, 205, .8);
+}
+.pk-legend { display: flex; gap: 12px; flex-wrap: wrap; }
+.pk-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.pk-legend i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--c);
+  box-shadow: 0 0 8px var(--c);
+}
+
+/* 1420～1180 是沙盘 iframe 最常见的宽度（1440/1920 的窗口减掉侧栏就落在这段）：
+   顶栏里 4 个按钮 + 5 格统计 + 户号名，再留 274px 给切换器就会把
+   「设备/台数」「额定功率」压成省略号。这一段先收紧间距，再让次要按钮让位。 */
+@media (max-width: 1420px) {
+  .pk-bar { gap: 11px; padding: 0 12px; }
+  .pk-brand strong { font-size: 13px; }
+  .pk-stat { padding: 0 9px; }
+  .pk-stat small { letter-spacing: .02em; }
+  .pk-stat b { font-size: 13.5px; }
+  .pk-actions { gap: 6px; }
+  .pk-btn { padding: 6px 9px; font-size: 11.5px; }
+}
+@media (max-width: 1300px) {
+  /* 上/下一户号 与右侧「切换户号」清单、顶栏切换器三处重复，窄屏先撤这一对 */
+  #btn-prev, #btn-next { display: none; }
+  .pk-app.is-embedded .pk-bar { right: 246px; }
+}
+@media (max-width: 1180px) {
+  .pk-brand small { display: none; }
+  .pk-stat { padding: 0 8px; }
+  .pk-stat b { font-size: 13px; }
+}
+@media (max-width: 900px) {
+  .pk-bar, .pk-app.is-embedded .pk-bar { right: 12px; flex-wrap: wrap; height: auto; padding: 8px 12px; gap: 10px; }
+  .pk-stats { order: 3; width: 100%; }
+  .pk-brand { flex: 1; }
+  .pk-side { top: auto; bottom: 34px; left: 12px; right: 12px; width: auto; max-height: 42vh; overflow: auto; }
+  .pk-foot { display: none; }
+}
+
+/* 调试：?_bare=1 时把 HUD 全收掉，只留三维画面，方便逐个设备看建模 */
+.pk-bare .pk-bar,
+.pk-bare .pk-side,
+.pk-bare .pk-foot,
+.pk-bare .pk-switch { display: none !important; }
+
+/* 同上：窄屏时外层切换只剩一个小胶囊，预留从 274px 收到 64px 就够，
+   但不收到 0 —— 收成 0 之后右上角那几个按钮正好压在它下面 */
+@media (max-width: 900px) {
+  .pk-app.is-embedded .pk-bar { right: 64px; }
+}

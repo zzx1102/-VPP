@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>户号 · 单站沙盘</title>
+<link rel="stylesheet" href="./css/park.css">
+<link rel="stylesheet" href="./css/fleet.css">
+<style>
+/* 单户号页：整屏只放一座站，视口和站群页一样铺满，但多一条左侧返回带 */
+#meter-viewport { position: absolute; inset: 0; }
+#meter-viewport canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+#meter-viewport canvas:active { cursor: grabbing; }
+
+/* pk-btn 原本只给 button 写样式，这里有个 <a> 要一起对齐 */
+a.pk-btn { display: inline-flex; align-items: center; text-decoration: none; }
+
+/* 顶部户号名前面挂一个资源色点，比图标更克制 */
+.mt-dot {
+  flex: 0 0 auto;
+  width: 8px; height: 8px;
+  border-radius: 50%;
+  background: var(--mt-accent, #5aa9f0);
+  box-shadow: 0 0 10px var(--mt-accent, #5aa9f0);
+}
+.mt-brand strong { display: block; font-size: 14px; letter-spacing: .02em; }
+
+/* 户号分页：右侧清单里当前户号高亮 */
+.ff-chip.is-cur {
+  border-color: var(--c);
+  background: rgba(26, 62, 86, .95);
+  color: #fff;
+}
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "./lib/three.module.js",
+    "three/addons/controls/OrbitControls.js": "./lib/OrbitControls.js"
+  }
+}
+</script>
+</head>
+<body>
+
+<main class="pk-app">
+  <div id="meter-viewport" aria-label="单户号三维沙盘"></div>
+
+  <header class="pk-bar ff-bar">
+    <div class="pk-brand mt-brand">
+      <span class="mt-dot" id="m-dot"></span>
+      <div>
+        <strong id="m-name">--</strong>
+        <small id="m-code">--</small>
+      </div>
+    </div>
+
+    <div class="pk-stats ff-stats">
+      <div class="pk-stat"><small>资源类型</small><b id="m-kind">--</b></div>
+      <div class="pk-stat"><small>设备 / 台数</small><b id="m-device">--</b></div>
+      <div class="pk-stat"><small>额定功率</small><b id="m-rated">-- MW</b></div>
+      <div class="pk-stat"><small>最大可下调</small><b id="m-down">-- MW</b></div>
+      <div class="pk-stat is-warm"><small>实时出力</small><b id="m-power">-- MW</b></div>
+    </div>
+
+    <div class="pk-actions">
+      <button id="btn-prev" class="pk-btn" type="button">上一户号</button>
+      <button id="btn-next" class="pk-btn" type="button">下一户号</button>
+      <button id="btn-home" class="pk-btn" type="button">复位视角</button>
+      <a id="btn-back" class="pk-btn" href="./fleet.html">返回站群</a>
+    </div>
+  </header>
+
+  <aside class="pk-side ff-side">
+    <div class="pk-kicker">户号台账 / METER</div>
+    <div id="m-detail"></div>
+
+    <div class="pk-kicker" style="margin-top:15px">切换户号 / 10 METERS</div>
+    <div id="m-chips" class="ff-chips"></div>
+
+    <div class="pk-meta">
+      <div><span>数据源</span><b>后台设备台账</b></div>
+      <div><span>时间</span><b id="m-sync">--</b></div>
+    </div>
+  </aside>
+
+  <footer class="pk-foot">
+    <!-- 单站页只摆一种资源，四色图例在这里是纯噪音：由脚本按本户号类型填一格 -->
+    <div class="pk-legend" id="m-legend"></div>
+    <div>← → 切换户号 · 左键旋转 · 右键平移 · 滚轮缩放</div>
+  </footer>
+</main>
+
+<script type="module" src="./js/meter-main.js"></script>
+</body>
+</html>

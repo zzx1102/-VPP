@@ -4,6 +4,8 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -28,6 +30,8 @@ import com.ruoyi.system.service.support.VppLoadTimeMask;
 @RequestMapping("/vpp/cockpit")
 public class VppCockpitController extends BaseController
 {
+    private static final Logger log = LoggerFactory.getLogger(VppCockpitController.class);
+
     @Autowired
     private IVppCustomerService customerService;
 
@@ -57,6 +61,7 @@ public class VppCockpitController extends BaseController
         catch (Exception ignored)
         {
             // keep raw todayLoad if mask fails
+            log.warn("VPP cockpit: maskUnrealizedActual failed, falling back to raw todayLoad", ignored);
         }
         List<Map<String, Object>> controlTrend = controlMapper.selectControlTrend();
         List<Map<String, Object>> revenueTrend = settlementMapper.selectRevenueTrend();

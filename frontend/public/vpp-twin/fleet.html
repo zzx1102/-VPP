@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>全域站群 · 多户号聚合沙盘</title>
+<link rel="stylesheet" href="./css/park.css">
+<link rel="stylesheet" href="./css/fleet.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "./lib/three.module.js",
+    "three/addons/controls/OrbitControls.js": "./lib/OrbitControls.js"
+  }
+}
+</script>
+</head>
+<body>
+
+<main class="pk-app">
+  <div id="fleet-viewport" aria-label="全域站群多户号聚合三维沙盘"></div>
+
+  <!-- 顶部：十座站群的四类资源一眼看全 -->
+  <header class="pk-bar ff-bar">
+    <div class="pk-brand">
+      <span class="pk-mark">⌁</span>
+      <div>
+        <strong>全域站群 · 聚合沙盘</strong>
+        <small>FLEET OF 10 METERS / VPP DEMO</small>
+      </div>
+    </div>
+
+    <div class="pk-stats ff-stats">
+      <div class="pk-stat"><small>站群规模</small><b id="stat-count">-- 座</b></div>
+      <div class="pk-stat"><small>总装机</small><b id="stat-total">-- MW</b></div>
+      <div class="pk-stat"><small>充电设施</small><b id="stat-charge">-- MW</b></div>
+      <div class="pk-stat"><small>电化学储能</small><b id="stat-storage">-- MW</b></div>
+      <div class="pk-stat"><small>光伏</small><b id="stat-pv">-- MW</b></div>
+      <div class="pk-stat is-warm"><small>可下调合计</small><b id="stat-down">-- MW</b></div>
+    </div>
+
+    <div class="pk-actions">
+      <span class="pk-mode" id="fleet-mode" data-mode="demo">台账数据</span>
+      <button id="btn-home" class="pk-btn" type="button">总览镜头</button>
+    </div>
+  </header>
+
+  <!-- 右侧：选中站点的台账字段 + 站群清单 -->
+  <aside class="pk-side ff-side">
+    <div class="pk-kicker">站点详情 / METER</div>
+    <div id="fleet-detail"></div>
+
+    <div class="pk-kicker" style="margin-top:15px">站群清单 / 10 METERS</div>
+    <div id="fleet-chips" class="ff-chips"></div>
+
+    <div class="pk-meta">
+      <div><span>数据源</span><b>后台设备台账</b></div>
+      <div><span>时间</span><b id="fleet-sync">--</b></div>
+    </div>
+  </aside>
+
+  <footer class="pk-foot">
+    <div class="pk-legend">
+      <span><i style="--c:#5aa9f0"></i>充电设施 ×3</span>
+      <span><i style="--c:#45d3a0"></i>电化学储能 ×3</span>
+      <span><i style="--c:#f2d05a"></i>光伏电站 ×3</span>
+      <span><i style="--c:#f5a44a"></i>楼宇照明 ×1</span>
+    </div>
+    <div>左键旋转 · 右键平移 · 滚轮缩放 · 点击站点查看台账</div>
+  </footer>
+</main>
+
+<script type="module" src="./js/fleet-main.js"></script>
+</body>
+</html>

@@ -94,9 +94,11 @@ function bladeMesh(length, width, color) {
 
 export const PORT_COLORS = { 'power-out': 0xdc2626, 'power-in': 0xea8600, 'data': 0x2563eb }
 function portMesh(type, x, y, z) {
+  // 半径从 0.12 缩到 0.062：设备整体放大了 1.45 倍后，0.12 的实心球比器件本身还抢眼，
+  // 每个器件上挂两颗大红球，画面像串了糖葫芦。缩小后仍是可点中的目标（raycast 用同一球体）。
   const m = new THREE.Mesh(
-    new THREE.SphereGeometry(0.12, 16, 16),
-    new THREE.MeshBasicMaterial({ color: PORT_COLORS[type], transparent: true, opacity: 0.94 })
+    new THREE.SphereGeometry(0.062, 14, 14),
+    new THREE.MeshBasicMaterial({ color: PORT_COLORS[type], transparent: true, opacity: 0.9 })
   )
   m.position.set(x, y, z)
   m.userData.portType = type
@@ -179,7 +181,12 @@ function buildPV() {
   for (const z of [-0.59, 0.59]) panel.add(box(1.8, 0.05, 0.025, 0xcbd5e1, 0, 0.055, z, METAL))
   // 背板：深色阳极氧化铝，与正面电池片形成层次
   panel.add(box(1.76, 0.012, 1.16, 0x1e293b, 0, -0.042, 0, DARK))
-  panel.rotation.x = -Math.PI / 6
+  // 倾斜方向的符号原来是反的：-PI/6 让面板法线指向 -Z（后上方），而支腿是
+  // "后高前矮"（-Z 侧 0.805、+Z 侧 0.365），于是面板一头扎进后支腿里、
+  // 电池片面朝后完全背对镜头，远看只剩三个白色 A 形脚手架。
+  // 改成 +PI/6 后：法线朝 +Z 上方正对相机，且 -Z 边缘抬高 0.6+0.3=0.9 正好落在
+  // 后支腿顶端 0.805 附近、+Z 边缘 0.3 落在前支腿 0.365 附近，支架与面板自然咬合。
+  panel.rotation.x = Math.PI / 6
   panel.position.y = 0.6
   g.add(panel)
   for (const x of [-0.6, 0.6]) {
@@ -275,36 +282,92 @@ function buildLED() {
   return { group: g, anim }
 }
 
+// 轴流风扇：底座 + 立颈 + 电机 + 笼式网罩 + 5 叶 + 轮毂。
+// 旧版有三处"错位"：
+//  1) 前后各一个同半径(0.345)的圆环，各自躺在 z=-0.06 / 0.07，
+//     投影后是两个错开的同心圈 —— 读起来像重影，不像网罩。
+//  2) 8 根辐条从圆心发散到外圈，全部交汇在中心，和轮毂抢同一个点，
+//     近看像自行车辐条打了个结。
+//  3) 叶片组放在 z=0 平面，而电机圆柱占了 z -0.18~0.02，
+//     叶片根部直接插进电机里。
+// 现在按真实轴流风扇的层次从后往前排：电机(后) → 后环 → 叶片 → 前环 → 前网 → 轮毂，
+// 前后环之间用 6 根轴向杆连成笼体，辐条只做"内圈→外环"的短杆，中心让给轮毂。
 function buildFan() {
   const g = new THREE.Group()
-  g.add(cyl(0.32, 0.37, 0.065, 0x334155, 0, 0.033, 0, METAL))
-  g.add(box(0.08, 0.45, 0.085, 0x64748b, 0, 0.275, -0.07, METAL))
-  const motor = cyl(0.12, 0.12, 0.2, 0x475569, 0, 0.55, -0.08, METAL)
-  motor.rotation.x = Math.PI / 2; g.add(motor)
-  for (const z of [-0.06, 0.07]) {
-    const frame = new THREE.Mesh(new THREE.TorusGeometry(0.345, 0.023, 8, 40), mat(0x64748b, METAL))
-    frame.position.set(0, 0.55, z); g.add(frame)
+  const CY = 0.55      // 风扇轴心高度
+  const FR = 0.315     // 笼体外半径
+  const Z_REAR = -0.06 // 后环所在 z
+  const Z_FRONT = 0.16 // 前环所在 z
+
+  // ---- 底座：压重脚盘 + 锥台 ----
+  // 上一版只有一个 0.32→0.37 的矮锥台，正面看像一只浅碗，而风扇头挂在 0.55 高、
+  // 唯一的立颈藏在 z=-0.10 被网罩完全挡住 —— 所以"头"看起来是浮在碗上的。
+  // 现在底座 = 一圈压重脚盘 + 锥台，再用两根侧腿从底座边沿斜上托住笼体两侧，
+  // 正面就能看见"腿把风扇架住"，重心也站得住了。
+  g.add(cyl(0.335, 0.335, 0.022, 0x2b3a48, 0, 0.011, 0, METAL))
+  g.add(cyl(0.19, 0.305, 0.075, 0x334155, 0, 0.06, 0, METAL))
+  g.add(cyl(0.20, 0.20, 0.012, 0x475569, 0, 0.102, 0, METAL))
+  // 中央短柱（藏在笼体后面，只负责结构合理，不抢视线）
+  g.add(cyl(0.05, 0.05, 0.18, 0x5b6b7d, 0, 0.19, -0.10, METAL))
+  // 两根侧腿：底座边沿 → 后环左右两端，正面可见
+  for (const sx of [-1, 1]) {
+    g.add(rod([sx * 0.275, 0.095, -0.03], [sx * (FR - 0.012), CY - 0.005, Z_REAR], 0.021, 0x64748b, METAL))
   }
-  // 前防护网与轮毂独立，叶片在网罩内部转动。
-  for (let i = 0; i < 8; i++) {
-    const a = i * Math.PI / 4
-    g.add(rod([0, 0.55, 0.098], [Math.cos(a) * 0.34, 0.55 + Math.sin(a) * 0.34, 0.07], 0.008, 0x94a3b8, METAL))
+  // ---- 电机：圆柱沿 z，尾端再扣一个收口帽 ----
+  const motor = cyl(0.115, 0.115, 0.21, 0x475569, 0, CY, -0.155, METAL)
+  motor.rotation.x = Math.PI / 2
+  g.add(motor)
+  const cap = cyl(0.055, 0.115, 0.05, 0x334155, 0, CY, -0.285, METAL)
+  cap.rotation.x = Math.PI / 2
+  g.add(cap)
+
+  // ---- 笼体：前环 + 后环 + 6 根轴向连接杆 ----
+  for (const z of [Z_REAR, Z_FRONT]) {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(FR, 0.017, 8, 44), mat(0x64748b, METAL))
+    ring.position.set(0, CY, z)
+    ring.castShadow = true
+    g.add(ring)
   }
-  for (const radius of [0.18, 0.275]) {
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(radius, 0.008, 6, 40), mat(0x94a3b8, METAL))
-    ring.position.set(0, 0.55, 0.09); g.add(ring)
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2 + Math.PI / 6
+    const x = Math.cos(a) * FR, y = CY + Math.sin(a) * FR
+    g.add(rod([x, y, Z_REAR], [x, y, Z_FRONT], 0.011, 0x5b6b7d, METAL))
   }
+
+  // ---- 叶片：5 片，转轴在轴心，叶尖 0.285 不碰笼壁 ----
   const blades = new THREE.Group()
   for (let i = 0; i < 5; i++) {
     const h = new THREE.Group()
-    h.add(bladeMesh(0.312, 0.15, 0x61a9bf))
+    h.add(bladeMesh(0.285, 0.15, 0x61a9bf))
     h.rotation.z = i * Math.PI * 2 / 5
     blades.add(h)
   }
-  blades.position.y = 0.55
+  blades.position.set(0, CY, 0.03)
   g.add(blades)
-  const hub = cyl(0.065, 0.065, 0.085, 0xe2e8f0, 0, 0.55, 0.07, METAL)
-  hub.rotation.x = Math.PI / 2; g.add(hub)
+
+  // ---- 前网：只贴在前环前面 ----
+  // 两圈同心细环 + 8 根"内圈→外圈"的短辐条；中心留空，轮毂才不会被辐条打成结。
+  for (const r of [0.105, 0.205]) {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(r, 0.0065, 6, 40), mat(0x94a3b8, METAL))
+    ring.position.set(0, CY, Z_FRONT + 0.012)
+    g.add(ring)
+  }
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2 + Math.PI / 8
+    g.add(rod(
+      [Math.cos(a) * 0.10, CY + Math.sin(a) * 0.10, Z_FRONT + 0.012],
+      [Math.cos(a) * (FR - 0.02), CY + Math.sin(a) * (FR - 0.02), Z_FRONT + 0.012],
+      0.0055, 0x94a3b8, METAL
+    ))
+  }
+  // ---- 轮毂：压在叶片根部，前缘仍在网面之内，不穿出来 ----
+  const hub = cyl(0.072, 0.072, 0.055, 0xe2e8f0, 0, CY, 0.065, METAL)
+  hub.rotation.x = Math.PI / 2
+  g.add(hub)
+  const hubCap = cyl(0.028, 0.05, 0.022, 0xb9c6d2, 0, CY, 0.10, METAL)
+  hubCap.rotation.x = Math.PI / 2
+  g.add(hubCap)
+
   const anim = (dt, on, level) => { if (on) blades.rotation.z += dt * (2 + level * 14) }
   return { group: g, anim }
 }
@@ -564,6 +627,49 @@ function buildCustom(name = '自定义设备') {
   return { group: g }
 }
 
+// PWM 驱动板：网关给出占空比，板上灯随占空比闪。
+function buildPwm() {
+  const g = new THREE.Group()
+  const pcb = box(0.92, 0.06, 0.62, 0x14532d, 0, 0.06, 0, PCB)
+  addRim(null, pcb, 0x86efac, 0.35)
+  g.add(pcb)
+  g.add(box(0.28, 0.08, 0.28, 0x111827, -0.08, 0.13, 0.02))
+  topLabel(g, ['PWM'], 0.24, 0.1, 0.22, 0.1, -0.16, '#14532d', '#bbf7d0')
+  for (const x of [-0.38, 0.38]) for (const z of [-0.24, 0.24]) g.add(screw(x, 0.1, z, 0.02))
+  for (let i = 0; i < 4; i++) g.add(box(0.03, 0.14, 0.03, 0xd4b264, -0.42, 0.14, -0.12 + i * 0.08, METAL))
+  for (let i = 0; i < 3; i++) g.add(box(0.03, 0.14, 0.03, 0xd4b264, 0.42, 0.14, -0.08 + i * 0.08, METAL))
+  const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.045, 12, 10), glow(0x14532d, 0x4ade80, 0.4))
+  lamp.position.set(0.22, 0.14, 0.12)
+  g.add(lamp)
+  let t = 0
+  const anim = (dt, on, level = 0.8) => {
+    t += dt
+    const duty = on ? Math.max(0.15, level) : 0
+    lamp.material.emissiveIntensity = duty && Math.sin(t * 10) > 1 - duty * 2 ? 1.6 : 0.08
+  }
+  return { group: g, anim }
+}
+
+// MOS 功率开关：一进三出，后面接三色灯、风扇、蜂鸣器。
+function buildMos() {
+  const g = new THREE.Group()
+  const pcb = box(1.05, 0.06, 0.7, 0x1c1917, 0, 0.06, 0, DARK)
+  addRim(null, pcb, 0xfbbf24, 0.28)
+  g.add(pcb)
+  g.add(box(0.22, 0.16, 0.34, 0x334155, -0.12, 0.17, 0, METAL))
+  const tab = box(0.16, 0.28, 0.02, 0xcbd5e1, -0.12, 0.36, 0, METAL)
+  g.add(tab)
+  g.add(box(0.05, 0.12, 0.08, 0x0f172a, -0.12, 0.22, 0.12))
+  topLabel(g, ['MOS'], 0.26, 0.1, 0.28, 0.1, -0.2, '#1c1917', '#fde68a')
+  for (const x of [-0.44, 0.44]) for (const z of [-0.28, 0.28]) g.add(screw(x, 0.1, z, 0.02))
+  for (let i = 0; i < 3; i++) g.add(box(0.08, 0.07, 0.1, 0xd4b264, 0.38, 0.12, -0.18 + i * 0.18, METAL))
+  const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.04, 12, 10), glow(0x451a03, 0xf59e0b, 0))
+  lamp.position.set(0.08, 0.14, 0.22)
+  g.add(lamp)
+  const anim = (dt, on) => { lamp.material.emissiveIntensity = on ? 1.3 : 0.05 }
+  return { group: g, anim }
+}
+
 // ============================================================
 // 组件定义表
 // ============================================================
@@ -571,14 +677,16 @@ export const COMPONENT_DEFS = {
   pv:       { name: '光伏板 5W',      icon: '🌞', cat: '源', price: '¥12', desc: '5V 5W 单晶硅太阳能板（阶段二）',        build: buildPV,      ports: [{ type: 'power-out', pos: [1.0, 0.2, 0] }],                                                                                            electric: { kind: 'source', maxPower: 5.0, hasLevel: true, levelName: '光照强度' } },
   wind:     { name: '微型风机',        icon: '🌬', cat: '源', price: '¥22', desc: '5V 微风启动风力发电机（阶段二）',        build: buildWind,    ports: [{ type: 'power-out', pos: [0.3, 0.15, 0.3] }],                                                                                         electric: { kind: 'source', maxPower: 3.0, hasLevel: true, levelName: '风力等级' } },
   battery:  { name: '储能电池组',      icon: '🔋', cat: '储', price: '¥32', desc: '18650 两串 7.4V + 双向DC-DC（阶段二）',  build: buildBattery, ports: [{ type: 'power-out', pos: [0.55, 0.3, 0] }, { type: 'power-in', pos: [-0.55, 0.3, 0] }],                                                 electric: { kind: 'storage', maxPower: 8.0, capacity: 20 } },
-  gateway:  { name: 'ESP32 主网关',   icon: '📡', cat: '网', price: '¥18', desc: 'ESP32-WROOM Type-C，WiFi AP（阶段一）',  build: () => buildESP32(0x6a1b9a), ports: [{ type: 'power-in', pos: [0, 0.15, -0.8] }, { type: 'data', pos: [0.6, 0.15, 0] }, { type: 'data', pos: [-0.6, 0.15, 0] }], electric: { kind: 'ctrl', power: 0.5 } },
+  gateway:  { name: '网关',             icon: '📡', cat: '网', price: '¥18', desc: 'ESP32 主控网关，WiFi / MQTT',             build: () => buildESP32(0x6a1b9a), ports: [{ type: 'power-in', pos: [0, 0.15, -0.8] }, { type: 'data', pos: [0.6, 0.15, 0] }, { type: 'data', pos: [-0.6, 0.15, 0] }], electric: { kind: 'ctrl', power: 0.5 } },
   terminal: { name: 'ESP32 用户终端', icon: '🎛', cat: '网', price: '¥18', desc: 'ESP32-WROOM Type-C，控制负荷（阶段一）', build: () => buildESP32(0x1a5fb4), ports: [{ type: 'power-in', pos: [0, 0.15, -0.8] }, { type: 'data', pos: [0.6, 0.15, 0] }, { type: 'power-out', pos: [0, 0.15, 0.8] }], electric: { kind: 'ctrl', power: 0.5 } },
-  oled:     { name: 'OLED 显示屏',    icon: '🖥', cat: '网', price: '¥7',  desc: '0.96寸 I2C，显示功率/状态（阶段一）',    build: buildOLED,    ports: [{ type: 'data', pos: [-0.45, 0.1, 0] }],                                                                                             electric: { kind: 'ctrl', power: 0.1 } },
+  oled:     { name: 'OLED 显示屏',    icon: '🖥', cat: '网', price: '¥7',  desc: '0.96寸 I2C，显示功率/状态',              build: buildOLED,    ports: [{ type: 'data', pos: [-0.45, 0.1, 0] }],                                                                                             electric: { kind: 'ctrl', power: 0.1 } },
+  pwm:      { name: 'PWM 模块',       icon: '〰', cat: '网', price: '¥6',  desc: '占空比驱动，调节风扇转速和三色灯亮度',    build: buildPwm,     ports: [{ type: 'data', pos: [-0.55, 0.12, 0] }, { type: 'power-out', pos: [0.55, 0.12, 0] }],                                                     electric: { kind: 'ctrl', power: 0.15 } },
+  mos:      { name: 'MOS 模块',       icon: '▦', cat: '网', price: '¥5',  desc: '功率开关，一进三出接三色灯、风扇、蜂鸣器', build: buildMos,     ports: [{ type: 'power-in', pos: [-0.62, 0.14, 0] }, { type: 'power-out', pos: [0.62, 0.14, -0.22] }, { type: 'power-out', pos: [0.62, 0.14, 0] }, { type: 'power-out', pos: [0.62, 0.14, 0.22] }], electric: { kind: 'ctrl', power: 0.2 } },
   button:   { name: '独立轻触按键',    icon: '🔘', cat: '网', price: '¥1',  desc: 'GPIO 按键，手动投切/需求响应（阶段一）',  build: buildButton,  ports: [{ type: 'data', pos: [0, 0.1, 0.28] }],                                                                                              electric: { kind: 'load', maxPower: 0.1, pwm: false } },
-  buzzer:   { name: '有源蜂鸣器',      icon: '🔔', cat: '荷', price: '¥2',  desc: '5V 有源蜂鸣器，过载/不平衡告警（阶段一）', build: buildBuzzer,  ports: [{ type: 'power-in', pos: [-0.35, 0.1, 0] }],                                                                                         electric: { kind: 'load', maxPower: 0.5, pwm: false } },
-  rgb:      { name: '三色 LED',       icon: '🚦', cat: '荷', price: '¥2',  desc: 'RGB 状态灯，绿/黄/红指示运行（阶段一）',  build: buildRgbLed,  ports: [{ type: 'power-in', pos: [-0.42, 0.1, 0] }],                                                                                         electric: { kind: 'load', maxPower: 0.3, pwm: true } },
+  buzzer:   { name: '蜂鸣器',          icon: '🔔', cat: '荷', price: '¥2',  desc: '有源蜂鸣器，告警与可中断负荷',            build: buildBuzzer,  ports: [{ type: 'power-in', pos: [-0.35, 0.1, 0] }],                                                                                         electric: { kind: 'load', maxPower: 0.5, pwm: false } },
+  rgb:      { name: '三色灯',          icon: '🚦', cat: '荷', price: '¥2',  desc: '红黄绿状态灯，PWM 调亮度',               build: buildRgbLed,  ports: [{ type: 'power-in', pos: [-0.42, 0.1, 0] }],                                                                                         electric: { kind: 'load', maxPower: 0.3, pwm: true } },
   led:      { name: 'LED 灯带',       icon: '💡', cat: '荷', price: '¥3',  desc: '5V 柔性照明负荷，MOS PWM 调光（阶段一）', build: buildLED,     ports: [{ type: 'power-in', pos: [-1.1, 0.1, 0] }],                                                                                          electric: { kind: 'load', maxPower: 3.0, pwm: true } },
-  fan:      { name: '5V 风扇',        icon: '🌀', cat: '荷', price: '¥3',  desc: 'PWM 可调速静音风扇（阶段一）',           build: buildFan,     ports: [{ type: 'power-in', pos: [0.45, 0.05, 0] }],                                                                                          electric: { kind: 'load', maxPower: 2.5, pwm: true } },
+  fan:      { name: '风扇',            icon: '🌀', cat: '荷', price: '¥3',  desc: 'PWM 可调速风扇',                         build: buildFan,     ports: [{ type: 'power-in', pos: [0.45, 0.05, 0] }],                                                                                          electric: { kind: 'load', maxPower: 2.5, pwm: true } },
   relay:    { name: '继电器负载',      icon: '🔌', cat: '荷', price: '¥4',  desc: '5V 光耦继电器，可中断负荷（阶段一）',    build: buildRelay,   ports: [{ type: 'power-in', pos: [-0.55, 0.1, 0] }],                                                                                         electric: { kind: 'load', maxPower: 5.0, pwm: false } },
   heater:   { name: 'PTC 加热片',     icon: '♨️', cat: '荷', price: '¥5',  desc: '电采暖负荷，PWM 调功（阶段三）',          build: buildHeater,  ports: [{ type: 'power-in', pos: [0.6, 0.1, 0] }],                                                                                           electric: { kind: 'load', maxPower: 5.0, pwm: true } },
   pump:     { name: '微型水泵',        icon: '💧', cat: '荷', price: '¥7',  desc: '5V 无刷水泵，暖通循环负荷（阶段三）',    build: buildPump,    ports: [{ type: 'power-in', pos: [0.4, 0.1, 0] }],                                                                                           electric: { kind: 'load', maxPower: 3.0, pwm: false } },
@@ -624,20 +732,22 @@ export function createComponentModel(defId, customName) {
   const group = built.group
   const bounds = new THREE.Box3().setFromObject(group)
   const size = bounds.getSize(new THREE.Vector3())
-  const radius = Math.max(0.45, Math.max(size.x, size.z) * 0.62)
+  // 半径系数从 0.62 收到 0.5：原来阴影直径比设备本身还宽一圈，
+  // 远看不是"影子"而是地上摊了一块青蓝色水渍。
+  const radius = Math.max(0.36, Math.max(size.x, size.z) * 0.44)
   // 接触阴影 + 底座光晕：让设备真正“坐”在沙盘上，而不是浮着
-  const shade = contactShadow(radius, 0.46, 0.016)
+  const shade = contactShadow(radius, 0.36, 0.016)
   shade.position.x = (bounds.min.x + bounds.max.x) / 2
   shade.position.z = (bounds.min.z + bounds.max.z) / 2
   group.add(shade)
-  const pad = glowPad(radius * 0.9, 0x2f9fd0, 0.16, 0.02)
+  const pad = glowPad(radius * 0.5, 0x2f88b4, 0.07, 0.02)
   pad.position.x = shade.position.x
   pad.position.z = shade.position.z
   group.add(pad)
   const ports = def.ports.map(p => portMesh(p.type, ...p.pos))
   ports.forEach(p => group.add(p))
   const label = makeLabel(def.name)
-  label.position.set(0, Math.max(bounds.max.y + 0.27, 0.55), 0)
+  label.position.set(0, Math.max(bounds.max.y + 0.32, 0.58), 0)
   group.add(label)
   group.userData.defId = defId
   return { group, def, ports, anim: built.anim || null, label }

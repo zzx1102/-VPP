@@ -21,11 +21,11 @@
 <header id="topbar">
   <div class="logo">⚡ 3D 仿真试验台 · 虚拟电厂微电网</div>
   <div class="stats">
-    <div class="stat"><span class="stat-label">🌞 总发电</span><span class="stat-value up" id="stat-gen">0.0 W</span></div>
-    <div class="stat"><span class="stat-label">🔌 总负荷</span><span class="stat-value down" id="stat-load">0.0 W</span></div>
-    <div class="stat"><span class="stat-label">🔋 储能</span><span class="stat-value" id="stat-batt">待机</span></div>
-    <div class="stat"><span class="stat-label">📊 SOC</span><span class="stat-value" id="stat-soc">--%</span></div>
-    <div class="stat"><span class="stat-label">🚌 母线平衡</span><span class="stat-value" id="stat-bus">0.0 W</span></div>
+    <div class="stat"><span class="stat-label">🧩 器件</span><span class="stat-value up" id="stat-gen">0</span></div>
+    <div class="stat"><span class="stat-label">🔌 负荷</span><span class="stat-value down" id="stat-load">0.0 W</span></div>
+    <div class="stat"><span class="stat-label">🌀 风扇</span><span class="stat-value" id="stat-batt">停</span></div>
+    <div class="stat"><span class="stat-label">🚦 三色灯</span><span class="stat-value" id="stat-soc">灭</span></div>
+    <div class="stat"><span class="stat-label">🔔 蜂鸣器</span><span class="stat-value" id="stat-bus">停</span></div>
   </div>
   <div class="top-actions">
     <button id="btn-ai" class="btn btn-primary">📷 AI 生成组件</button>
@@ -48,7 +48,7 @@
       <button id="btn-view-top" class="stage-button" type="button">俯视布线</button>
       <button id="btn-layout" class="stage-button" type="button">整理摆盘</button>
     </div>
-    <div class="stage-legend"><span>● 发电侧</span><span>● 网关与储能</span><span>● 终端负荷</span></div>
+    <div class="stage-legend"><span>● 网关 / OLED</span><span>● PWM / MOS</span><span>● 三色灯 · 风扇 · 蜂鸣器</span></div>
     <div id="connection-hint" class="connection-hint" role="status" aria-live="polite">
       <span class="connection-hint-title">🔗 连线模式</span>
       <span id="connection-hint-text">拖动到兼容接口后松开 · Esc 取消</span>

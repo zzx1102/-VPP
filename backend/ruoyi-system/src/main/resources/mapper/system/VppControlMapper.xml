@@ -69,6 +69,12 @@
         from vpp_control_plan where plan_id = #{planId}
     </select>
 
+    <select id="selectPlanByIdForUpdate" resultMap="PlanResult">
+        select plan_id, plan_no, plan_name, trade_date, direction, status, success_rate, remark, demand_id,
+               create_by, create_time, update_by, update_time
+        from vpp_control_plan where plan_id = #{planId} for update
+    </select>
+
     <select id="selectPlanItems" resultMap="PlanItemResult">
         select i.item_id, i.plan_id, i.meter_id, m.meter_name, i.point_index, i.target_down_mw
         from vpp_control_plan_item i
@@ -123,7 +129,7 @@
 
     <update id="updatePlanItemTarget">
         update vpp_control_plan_item
-        set target_down_mw = #{targetDownMw}
+        set target_down_mw = #{item.targetDownMw}
         where item_id = #{item.itemId} and plan_id = #{planId}
     </update>
 

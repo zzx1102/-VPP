@@ -7,6 +7,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -24,6 +25,7 @@ import com.ruoyi.common.exception.ServiceException;
 import com.ruoyi.common.utils.StringUtils;
 import com.ruoyi.system.service.ISysConfigService;
 import com.ruoyi.system.service.IVppWeatherService;
+import com.ruoyi.system.service.support.VppQWeatherClient;
 
 /**
  * 气象数据来自 Open-Meteo（实况/预报/归档），并按温控负荷与风光出力估算电价压力。
@@ -53,6 +55,10 @@ public class VppWeatherServiceImpl implements IVppWeatherService
 
     @Autowired
     private ISysConfigService configService;
+
+    /** 国内数据源：和风天气；未配置 KEY 时自动回退 Open-Meteo */
+    @Autowired
+    private VppQWeatherClient qweather;
 
     private final HttpClient http = HttpClient.newBuilder()
         .connectTimeout(Duration.ofSeconds(2))
@@ -129,6 +135,16 @@ public class VppWeatherServiceImpl implements IVppWeatherService
             putCache(currentCache, "ALL", demo, CURRENT_CACHE_TTL_MS);
             return demo;
         }
+        // 优先走国内和风天气；全部城市失败才回退原 Open-Meteo 路径
+        if (qweather.enabled())
+        {
+            Map<String, Object> out = currentByQWeather();
+            if (out != null)
+            {
+                putCache(currentCache, "ALL", out, CURRENT_CACHE_TTL_MS);
+                return out;
+            }
+        }
         StringBuilder lat = new StringBuilder();
         StringBuilder lon = new StringBuilder();
         for (int i = 0; i < CITIES.length; i++)
@@ -191,6 +207,55 @@ public class VppWeatherServiceImpl implements IVppWeatherService
         return out;
     }
 
+    /**
+     * 和风天气实况：逐城调用 v7/weather/now（CITIES 中 [1]=纬度 [2]=经度，和风参数经度在前）。
+     * 单城失败跳过不中断；全部失败返回 null 以便回退 Open-Meteo。
+     */
+    private Map<String, Object> currentByQWeather()
+    {
+        List<Map<String, Object>> cities = new ArrayList<>();
+        int hour = LocalTime.now().getHour();
+        for (String[] c : CITIES)
+        {
+            double lat = Double.parseDouble(c[1]);
+            double lon = Double.parseDouble(c[2]);
+            JSONObject now = qweather.now(lon, lat);
+            if (now == null)
+            {
+                continue;
+            }
+            double temp = now.getDoubleValue("temp");
+            double hum = now.getDoubleValue("humidity");
+            double wind = now.getDoubleValue("windSpeed");
+            // 和风免费版无辐射字段，用云量估算（无 cloud 字段时按 50% 处理）
+            double cloud = now.containsKey("cloud") ? now.getDoubleValue("cloud") : 50;
+            double rad = VppQWeatherClient.estimateHourlyRadiation(cloud, hour);
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("name", c[0]);
+            row.put("lat", lat);
+            row.put("lon", lon);
+            row.put("temp", round1(temp));
+            row.put("humidity", Math.round(hum));
+            row.put("wind", round1(wind));
+            row.put("radiation", round1(rad));
+            row.put("code", 0);
+            row.put("sky", now.getString("text"));
+            row.putAll(priceImpact(temp, temp, rad, wind, 0));
+            cities.add(row);
+        }
+        if (cities.isEmpty())
+        {
+            return null;
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("source", "和风天气 QWeather");
+        out.put("offline", false);
+        out.put("basePrice", basePrice());
+        out.put("cities", cities);
+        out.put("hint", "高温制冷/低温采暖抬升负荷电价压力；强日照与大风利于风光出力、缓解电价压力。（辐射为云量估算值）");
+        return out;
+    }
+
     @Override
     public Map<String, Object> forecast(String city, Integer days)
     {
@@ -207,6 +272,16 @@ public class VppWeatherServiceImpl implements IVppWeatherService
             Map<String, Object> demo = demoForecast(loc, d);
             putCache(forecastCache, cacheKey, demo, FORECAST_CACHE_TTL_MS);
             return demo;
+        }
+        // 优先走和风天气 7 日预报；失败才回退原 Open-Meteo 路径
+        if (qweather.enabled())
+        {
+            Map<String, Object> out = forecastByQWeather(loc, d);
+            if (out != null)
+            {
+                putCache(forecastCache, cacheKey, out, FORECAST_CACHE_TTL_MS);
+                return out;
+            }
         }
         String url = "https://api.open-meteo.com/v1/forecast?latitude=" + loc[1]
             + "&longitude=" + loc[2]
@@ -236,6 +311,60 @@ public class VppWeatherServiceImpl implements IVppWeatherService
         return out;
     }
 
+    /**
+     * 和风天气逐日预报：v7/weather/7d，行结构与 buildDailySeries 输出保持一致。
+     * 免费版最多 7 天；days>7 只给前 7 天。失败返回 null 以便回退 Open-Meteo。
+     */
+    private Map<String, Object> forecastByQWeather(String[] loc, int days)
+    {
+        JSONArray daily = qweather.daily7(Double.parseDouble(loc[2]), Double.parseDouble(loc[1]));
+        if (daily == null || daily.isEmpty())
+        {
+            return null;
+        }
+        List<Map<String, Object>> daysOut = new ArrayList<>();
+        int n = Math.min(days, daily.size());
+        for (int i = 0; i < n; i++)
+        {
+            JSONObject d = daily.getJSONObject(i);
+            double max = d.getDoubleValue("tempMax");
+            double min = d.getDoubleValue("tempMin");
+            double mean = (max + min) / 2.0;
+            String textDay = d.getString("textDay");
+            String fxDate = d.getString("fxDate");
+            int doy = parseDay(fxDate, LocalDate.now()).getDayOfYear();
+            // 和风免费版无辐射字段，按天气现象与季节估算（MJ/m²）
+            double radiation = VppQWeatherClient.estimateDailyRadiationMj(textDay, doy);
+            double windMax = d.getDoubleValue("windSpeedDay");
+            double precip = d.getDoubleValue("precip");
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("date", fxDate);
+            row.put("tempMax", round1(max));
+            row.put("tempMin", round1(min));
+            row.put("tempMean", round1(mean));
+            row.put("radiation", round1(radiation));
+            row.put("windMax", round1(windMax));
+            row.put("precip", round1(precip));
+            row.put("code", 0);
+            row.put("sky", textDay);
+            row.put("hdd", round1(Math.max(0, HDD_BASE - mean)));
+            row.put("cdd", round1(Math.max(0, mean - CDD_BASE)));
+            row.putAll(priceImpact(max, min, radiation, windMax, precip));
+            daysOut.add(row);
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("city", loc[0]);
+        out.put("lat", Double.parseDouble(loc[1]));
+        out.put("lon", Double.parseDouble(loc[2]));
+        out.put("source", "和风天气 QWeather");
+        out.put("offline", false);
+        out.put("basePrice", basePrice());
+        out.put("days", daysOut);
+        out.put("summary", summarize(daysOut));
+        return out;
+    }
+
+    /** 国内 key 只接管实况/预报，历史归档仍走 Open-Meteo（和风免费版无历史接口） */
     @Override
     public Map<String, Object> history(String city, String beginDate, String endDate)
     {

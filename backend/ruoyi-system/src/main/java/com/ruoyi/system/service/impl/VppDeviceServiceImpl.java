@@ -59,10 +59,29 @@ public class VppDeviceServiceImpl implements IVppDeviceService
     @Override
     public int updateVppDevice(VppDevice device)
     {
+        if (device == null || device.getDeviceId() == null)
+        {
+            throw new ServiceException("device id required");
+        }
+        if (device.getMeterId() == null || meterMapper.selectVppMeterById(device.getMeterId()) == null)
+        {
+            throw new ServiceException("meter not found");
+        }
+        if (StringUtils.isEmpty(device.getDeviceCode()))
+        {
+            throw new ServiceException("device code required");
+        }
+        if (StringUtils.isEmpty(device.getResourceType()))
+        {
+            throw new ServiceException("resource type required");
+        }
+        device.setDeviceCode(device.getDeviceCode().trim());
+        device.setResourceType(normalizeResourceType(device.getResourceType()));
         if (!checkDeviceCodeUnique(device))
         {
             throw new ServiceException("device code already exists");
         }
+        fillDefaults(device);
         return deviceMapper.updateVppDevice(device);
     }
 
