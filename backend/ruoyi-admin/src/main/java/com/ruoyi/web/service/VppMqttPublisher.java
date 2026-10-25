@@ -49,6 +49,24 @@ public class VppMqttPublisher
         return command;
     }
 
+    public String publishFanCommand(int speed)
+    {
+        if (speed < 0 || speed > 100)
+        {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Fan speed must be between 0 and 100");
+        }
+        String command = "fan:" + speed;
+        publish(properties.getCmdTopic(), command);
+        return command;
+    }
+
+    public String publishRelayCommand(boolean on)
+    {
+        String command = on ? "relay:on" : "relay:off";
+        publish(properties.getCmdTopic(), command);
+        return command;
+    }
+
     public void publish(String topic, String payload)
     {
         if (!properties.isEnabled())

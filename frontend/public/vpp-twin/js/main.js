@@ -10,7 +10,7 @@ import { createGround } from './ground.js';
 import { createWorkbench } from './workbench.js';
 import { createConnectionVisual, makeCurve as buildConnectionCurve, createPreviewLine } from './connections.js';
 import { createPostFX } from './postfx.js';
-import { dispatchRgbLive, RGB_LABELS } from './live-dispatch.js';
+import { dispatchFanLive, dispatchRelayLive, dispatchRgbLive, RGB_LABELS } from './live-dispatch.js';
 
 // ---------------- 基础场景 ----------------
 const viewport = document.getElementById('viewport');
@@ -689,6 +689,34 @@ function renderDetail() {
       <div class="live-dispatch-status" id="d-live-status">${liveText}</div>`;
   }
 
+  if (c.defId === 'fan' || c.defId === 'ghFan') {
+    const liveText = c.state.liveStatus || '未下发';
+    const liveSpeed = Math.round(c.state.liveSpeed ?? c.state.level * 100);
+    html += `<div class="d-section">📡 下发到真实设备</div>
+      <p class="connection-help">通过 MQTT 主题 <b>vpp/cmd</b> 控制现场 ESP32 风扇转速。</p>
+      <div class="switch-row"><span>现场风扇转速</span></div>
+      <input type="range" id="d-live-fan-speed" min="0" max="100" value="${liveSpeed}">
+      <div class="range-val" id="d-live-fan-speed-val">${liveSpeed}%</div>
+      <div class="live-rgb-actions">
+        <button class="btn live-rgb-btn" data-live-fan-speed="0" type="button">停</button>
+        <button class="btn live-rgb-btn" data-live-fan-speed="50" type="button">50%</button>
+        <button class="btn live-rgb-btn" data-live-fan-speed="100" type="button">全速</button>
+        <button class="btn live-rgb-btn" id="d-live-fan-send" type="button">下发转速</button>
+      </div>
+      <div class="live-dispatch-status" id="d-live-status">${liveText}</div>`;
+  }
+
+  if (c.defId === 'relay') {
+    const liveText = c.state.liveStatus || '未下发';
+    html += `<div class="d-section">📡 下发到真实设备</div>
+      <p class="connection-help">控制现场继电器，蜂鸣器模拟可中断负荷。</p>
+      <div class="live-rgb-actions">
+        <button class="btn live-rgb-btn live-rgb-green" data-live-relay="on" type="button">吸合（开）</button>
+        <button class="btn live-rgb-btn" data-live-relay="off" type="button">断开（关）</button>
+      </div>
+      <div class="live-dispatch-status" id="d-live-status">${liveText}</div>`;
+  }
+
   // 控制区
   if (e.kind === 'load') {
     html += `<div class="d-section">🎮 调度控制</div>
@@ -753,6 +781,8 @@ function renderDetail() {
   };
   document.getElementById('d-del').onclick = () => removeComponent(c);
   bindLiveRgbControls(c);
+  bindLiveFanControls(c);
+  bindLiveRelayControls(c);
 }
 
 function applyLiveRgbState(comp, color) {
@@ -784,6 +814,83 @@ function bindLiveRgbControls(comp) {
         toast(`⚠️ ${error.message}`);
       } finally {
         btn.disabled = false;
+      }
+    };
+  });
+}
+
+function bindLiveFanControls(comp) {
+  if (comp.defId !== 'fan' && comp.defId !== 'ghFan') return;
+  const speedEl = document.getElementById('d-live-fan-speed');
+  const speedValueEl = document.getElementById('d-live-fan-speed-val');
+  const sendBtn = document.getElementById('d-live-fan-send');
+  const buttons = [...document.querySelectorAll('[data-live-fan-speed]'), sendBtn].filter(Boolean);
+
+  const setSpeed = speed => {
+    const normalized = Math.max(0, Math.min(100, Math.round(Number(speed) || 0)));
+    speedEl.value = normalized;
+    speedValueEl.textContent = `${normalized}%`;
+    return normalized;
+  };
+  const dispatchSpeed = async speed => {
+    const normalized = setSpeed(speed);
+    const statusEl = document.getElementById('d-live-status');
+    buttons.forEach(btn => { btn.disabled = true; });
+    if (statusEl) statusEl.textContent = `正在下发风扇转速 ${normalized}%...`;
+    try {
+      const res = await dispatchFanLive(normalized);
+      comp.state.liveSpeed = normalized;
+      comp.state.level = normalized / 100;
+      comp.state.on = normalized > 0;
+      comp.state.liveStatus = `已下发 风扇 ${normalized}%`;
+      const localLevelEl = document.getElementById('d-level');
+      const localLevelValueEl = document.getElementById('d-level-val');
+      const localOnEl = document.getElementById('d-on');
+      if (localLevelEl) localLevelEl.value = normalized;
+      if (localLevelValueEl) localLevelValueEl.textContent = `${normalized}%`;
+      if (localOnEl) localOnEl.checked = comp.state.on;
+      if (statusEl) statusEl.textContent = comp.state.liveStatus;
+      toast(`📡 ${res.msg || `已下发风扇转速 ${normalized}%`}`);
+    } catch (error) {
+      comp.state.liveStatus = `下发失败：${error.message}`;
+      if (statusEl) statusEl.textContent = comp.state.liveStatus;
+      toast(`⚠️ ${error.message}`);
+    } finally {
+      buttons.forEach(btn => { btn.disabled = false; });
+    }
+  };
+
+  speedEl.oninput = event => setSpeed(event.target.value);
+  document.querySelectorAll('[data-live-fan-speed]').forEach(btn => {
+    btn.onclick = () => dispatchSpeed(btn.dataset.liveFanSpeed);
+  });
+  sendBtn.onclick = () => dispatchSpeed(speedEl.value);
+}
+
+function bindLiveRelayControls(comp) {
+  if (comp.defId !== 'relay') return;
+  const buttons = [...document.querySelectorAll('[data-live-relay]')];
+  buttons.forEach(btn => {
+    btn.onclick = async () => {
+      const on = btn.dataset.liveRelay === 'on';
+      const action = on ? '吸合' : '断开';
+      const statusEl = document.getElementById('d-live-status');
+      buttons.forEach(item => { item.disabled = true; });
+      if (statusEl) statusEl.textContent = `正在下发继电器${action}...`;
+      try {
+        const res = await dispatchRelayLive(on);
+        comp.state.on = on;
+        comp.state.liveStatus = `已下发 继电器${action}`;
+        const localOnEl = document.getElementById('d-on');
+        if (localOnEl) localOnEl.checked = on;
+        if (statusEl) statusEl.textContent = comp.state.liveStatus;
+        toast(`📡 ${res.msg || `已下发继电器${action}`}`);
+      } catch (error) {
+        comp.state.liveStatus = `下发失败：${error.message}`;
+        if (statusEl) statusEl.textContent = comp.state.liveStatus;
+        toast(`⚠️ ${error.message}`);
+      } finally {
+        buttons.forEach(item => { item.disabled = false; });
       }
     };
   });

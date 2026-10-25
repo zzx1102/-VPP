@@ -1,4 +1,4 @@
-// ɳ�� �� ƽ̨��� �� EMQX �� ESP32 �ֳ��·�
+// 沙盘经平台 API、EMQX 向 ESP32 现场设备下发命令
 const TOKEN_COOKIE = 'Admin-Token'
 
 function readCookie(name) {
@@ -20,30 +20,42 @@ window.addEventListener('message', event => {
   }
 })
 
-export async function dispatchRgbLive(color) {
+async function dispatchLive(path, body) {
   const token = readCookie(TOKEN_COOKIE)
   if (!token) {
-    throw new Error('���ȵ�¼ƽ̨�����·�')
+    throw new Error('请先登录平台')
   }
-  const response = await fetch(`${getApiBase()}/iot/dispatch/rgb`, {
+  const response = await fetch(`${getApiBase()}${path}`, {
     method: 'POST',
     credentials: 'include',
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${token}`,
     },
-    body: JSON.stringify({ color }),
+    body: JSON.stringify(body),
   })
   const data = await response.json().catch(() => ({}))
   if (!response.ok || data.code !== 200) {
-    throw new Error(data.msg || `�·�ʧ�� (${response.status})`)
+    throw new Error(data.msg || `下发失败 (${response.status})`)
   }
   return data
 }
 
+export async function dispatchRgbLive(color) {
+  return dispatchLive('/iot/dispatch/rgb', { color })
+}
+
+export async function dispatchFanLive(speed) {
+  return dispatchLive('/iot/dispatch/fan', { speed })
+}
+
+export async function dispatchRelayLive(on) {
+  return dispatchLive('/iot/dispatch/relay', { on })
+}
+
 export const RGB_LABELS = {
-  red: '���',
-  yellow: '�Ƶ�',
-  green: '�̵�',
-  off: 'Ϩ��',
+  red: '红灯',
+  yellow: '黄灯',
+  green: '绿灯',
+  off: '熄灭',
 }

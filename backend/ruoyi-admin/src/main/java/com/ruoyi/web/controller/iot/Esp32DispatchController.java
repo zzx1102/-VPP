@@ -1,7 +1,10 @@
 package com.ruoyi.web.controller.iot;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
@@ -50,10 +53,42 @@ public class Esp32DispatchController extends BaseController
         return success("dispatched " + command + " to " + mqttProperties.getCmdTopic());
     }
 
+    @PreAuthorize("@ss.hasPermi('vpp:plan:dispatch')")
+    @Log(title = "ESP32 Fan Dispatch", businessType = BusinessType.OTHER)
+    @PostMapping("/fan")
+    public AjaxResult dispatchFan(@Valid @RequestBody FanDispatchRequest request)
+    {
+        String command = mqttPublisher.publishFanCommand(request.speed);
+        return success("dispatched " + command + " to " + mqttProperties.getCmdTopic());
+    }
+
+    @PreAuthorize("@ss.hasPermi('vpp:plan:dispatch')")
+    @Log(title = "ESP32 Relay Dispatch", businessType = BusinessType.OTHER)
+    @PostMapping("/relay")
+    public AjaxResult dispatchRelay(@Valid @RequestBody RelayDispatchRequest request)
+    {
+        String command = mqttPublisher.publishRelayCommand(request.on);
+        return success("dispatched " + command + " to " + mqttProperties.getCmdTopic());
+    }
+
     public static class RgbDispatchRequest
     {
         @NotBlank
         @Pattern(regexp = "(?i)red|yellow|green|off")
         public String color;
+    }
+
+    public static class FanDispatchRequest
+    {
+        @NotNull
+        @Min(0)
+        @Max(100)
+        public Integer speed;
+    }
+
+    public static class RelayDispatchRequest
+    {
+        @NotNull
+        public Boolean on;
     }
 }
