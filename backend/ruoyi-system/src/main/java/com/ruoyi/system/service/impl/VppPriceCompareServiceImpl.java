@@ -42,6 +42,7 @@ import com.ruoyi.system.service.support.ShanxiPublicStatProvider;
 import com.ruoyi.system.service.support.ShanxiSpotCurveSimulator;
 import com.ruoyi.system.service.support.VppDeepSeekClient;
 import com.ruoyi.system.service.support.VppQWeatherClient;
+import com.ruoyi.system.service.support.VppTcnPricePredictor;
 
 @Service
 public class VppPriceCompareServiceImpl implements IVppPriceCompareService
@@ -53,6 +54,8 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
     private static final String ROLE_FORECAST = "FORECAST";
     private static final String ROLE_ACTUAL = "ACTUAL";
     private static final String SRC_WEATHER = "WEATHER_MODEL";
+    private static final String SRC_TCN = "TCN_RESIDUAL_MODEL_SIM";
+    private static final String SRC_WEATHER_FALLBACK = "WEATHER_RULE_FALLBACK";
     private static final String SRC_SHANXI = "SHANXI_SPOT_SIM";
     private static final int SLOTS = ShanxiSpotCurveSimulator.SLOTS;
     private static final double HDD_BASE = 18.0;
@@ -94,6 +97,9 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
     /** 国内数据源：和风天气；未配置 KEY 时自动回退 Open-Meteo */
     @Autowired
     private VppQWeatherClient qweather;
+
+    @Autowired
+    private VppTcnPricePredictor tcnPredictor;
 
     private final HttpClient http = HttpClient.newBuilder()
         .connectTimeout(Duration.ofSeconds(4))
@@ -155,7 +161,8 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
     {
         String c = normalizeCity(city);
         Date day = toDate(tradeDate);
-        double[] hourIndex = fetchWeather ? loadWeatherHourIndex(tradeDate, c) : neutralHourIndex();
+        WeatherFeatures weather = fetchWeather ? loadWeatherFeatures(tradeDate, c) : neutralWeatherFeatures();
+        double[] hourIndex = weather.priceIndex;
 
         double indexSum = 0;
         for (double v : hourIndex) indexSum += v;
@@ -174,21 +181,20 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
         if (fcMin >= fcAvg - 5) fcMin = fcAvg - (avg - min) * 0.85;
         fcMin = Math.max(10, fcMin);
 
-        Random rnd = new Random(tradeDate.toEpochDay() * 31L + 7);
-        double[] shape = new double[SLOTS];
-        for (int slot = 0; slot < SLOTS; slot++)
+        List<BigDecimal> curve;
+        String forecastSource = SRC_WEATHER;
+        try
         {
-            int h = slot / 4;
-            double hour = slot / 4.0;
-            double prior = 0.40
-                + 0.45 * Math.exp(-0.5 * Math.pow((hour - 19.0) / 1.8, 2))
-                + 0.32 * Math.exp(-0.5 * Math.pow((hour - 9.5) / 1.6, 2))
-                + 0.14 * Math.exp(-0.5 * Math.pow((hour - 13.0) / 2.2, 2))
-                - 0.18 * Math.exp(-0.5 * Math.pow((hour - 3.5) / 2.0, 2));
-            double weather = hourIndex[h] / 100.0;
-            shape[slot] = 0.55 * prior + 0.45 * weather + (rnd.nextDouble() - 0.5) * 0.04;
+            curve = tcnCurve(tradeDate, c, weather, fcMin, fcMax);
+            forecastSource = SRC_TCN;
         }
-        List<BigDecimal> curve = ShanxiSpotCurveSimulator.fitShapeToStats(shape, fcAvg, fcMax, fcMin);
+        catch (Exception e)
+        {
+            forecastSource = SRC_WEATHER_FALLBACK;
+            curve = weatherRuleCurve(tradeDate, hourIndex, fcAvg, fcMax, fcMin);
+            log.warn("TCN forecast unavailable for {} city={}, use weather rule fallback: {}",
+                tradeDate, c, e.getMessage());
+        }
 
         priceMapper.deleteCurveByDayRole(day, ROLE_FORECAST, c);
         List<VppPriceCurve> rows = new ArrayList<>(SLOTS);
@@ -203,7 +209,7 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
             row.setPriceCny(curve.get(slot));
             row.setPriceSrc(row.getPriceCny());
             row.setCurrencySrc("CNY");
-            row.setSourceCode(SRC_WEATHER);
+            row.setSourceCode(forecastSource);
             row.setPriceIndex(BigDecimal.valueOf(hourIndex[h]).setScale(2, RoundingMode.HALF_UP));
             rows.add(row);
         }
@@ -212,25 +218,162 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
             priceMapper.batchUpsertCurve(rows);
         }
         int n = rows.size();
-        log.info("forecastDay {} city={} rows={} fetchWeather={} fcAvg={}..{}", tradeDate, c, n, fetchWeather, fcMin, fcMax);
+        log.info("forecastDay {} city={} rows={} fetchWeather={} source={} fcAvg={}..{}",
+            tradeDate, c, n, fetchWeather, forecastSource, fcMin, fcMax);
         return n;
     }
 
-    private double[] neutralHourIndex()
+    private List<BigDecimal> weatherRuleCurve(LocalDate tradeDate, double[] hourIndex,
+        double fcAvg, double fcMax, double fcMin)
     {
-        double[] hourIndex = new double[24];
-        Arrays.fill(hourIndex, 100.0);
-        return hourIndex;
+        Random rnd = new Random(tradeDate.toEpochDay() * 31L + 7);
+        double[] shape = new double[SLOTS];
+        for (int slot = 0; slot < SLOTS; slot++)
+        {
+            int h = slot / 4;
+            double hour = slot / 4.0;
+            double prior = 0.40
+                + 0.45 * Math.exp(-0.5 * Math.pow((hour - 19.0) / 1.8, 2))
+                + 0.32 * Math.exp(-0.5 * Math.pow((hour - 9.5) / 1.6, 2))
+                + 0.14 * Math.exp(-0.5 * Math.pow((hour - 13.0) / 2.2, 2))
+                - 0.18 * Math.exp(-0.5 * Math.pow((hour - 3.5) / 2.0, 2));
+            shape[slot] = 0.55 * prior + 0.45 * hourIndex[h] / 100.0
+                + (rnd.nextDouble() - 0.5) * 0.04;
+        }
+        return ShanxiSpotCurveSimulator.fitShapeToStats(shape, fcAvg, fcMax, fcMin);
+    }
+
+    private List<BigDecimal> tcnCurve(LocalDate tradeDate, String city, WeatherFeatures weather,
+        double min, double max)
+    {
+        if (!tcnPredictor.isReady() || !weather.available)
+        {
+            throw new IllegalStateException("TCN model or complete weather features are unavailable");
+        }
+        double[][] history = loadHistoryPrices(tradeDate, city);
+        double[][] features = new double[SLOTS][15];
+        boolean weekend = tradeDate.getDayOfWeek().getValue() >= 6;
+        double dayMeanLag1 = mean(history[6]);
+        double weekDayMean = 0.0;
+        for (double[] row : history) weekDayMean += mean(row);
+        weekDayMean /= history.length;
+        for (int slot = 0; slot < SLOTS; slot++)
+        {
+            int h = slot / 4;
+            double hour = slot / 4.0;
+            double temp = weather.temperature[h];
+            double radiation = weather.radiation[h];
+            double wind = weather.wind[h];
+            double load = estimatedLoad(temp, hour, weekend);
+            double renewable = Math.max(0.0, radiation / 210.0 + 0.12 * wind);
+            double angle = 2.0 * Math.PI * slot / SLOTS;
+            double weekAngle = 2.0 * Math.PI * (tradeDate.getDayOfWeek().getValue() - 1) / 7.0;
+            features[slot] = new double[] {
+                history[6][slot], history[5][slot], meanSlot(history, slot), dayMeanLag1,
+                weekDayMean, temp, radiation, wind, load, renewable, weekend ? 1.0 : 0.0,
+                Math.sin(angle), Math.cos(angle), Math.sin(weekAngle), Math.cos(weekAngle)
+            };
+        }
+        double[] predicted = tcnPredictor.predict(features, historyBySlot(history));
+        List<BigDecimal> curve = new ArrayList<>(SLOTS);
+        for (double value : predicted)
+        {
+            double bounded = Math.max(min * 0.50, Math.min(max * 1.20, value));
+            curve.add(BigDecimal.valueOf(bounded).setScale(2, RoundingMode.HALF_UP));
+        }
+        return curve;
+    }
+
+    private double[][] historyBySlot(double[][] byDay)
+    {
+        double[][] bySlot = new double[SLOTS][7];
+        for (int day = 0; day < 7; day++)
+        {
+            for (int slot = 0; slot < SLOTS; slot++) bySlot[slot][day] = byDay[day][slot];
+        }
+        return bySlot;
+    }
+
+    private double[][] loadHistoryPrices(LocalDate tradeDate, String city)
+    {
+        LocalDate from = tradeDate.minusDays(7);
+        List<VppPriceCurve> rows = priceMapper.selectPriceHistory(toDate(from), toDate(tradeDate.minusDays(1)),
+            ROLE_ACTUAL, city);
+        Map<LocalDate, double[]> byDay = new LinkedHashMap<>();
+        Map<LocalDate, boolean[]> seenSlots = new LinkedHashMap<>();
+        for (int i = 1; i <= 7; i++)
+        {
+            LocalDate d = tradeDate.minusDays(i);
+            // Empty history days mirror this system's deterministic SIM actual-curve generator.
+            List<BigDecimal> simulated = ShanxiSpotCurveSimulator.simulate(shanxiStatProvider.dayStat(d));
+            double[] values = new double[SLOTS];
+            for (int slot = 0; slot < SLOTS; slot++) values[slot] = simulated.get(slot).doubleValue();
+            byDay.put(d, values);
+            seenSlots.put(d, new boolean[SLOTS]);
+        }
+        for (VppPriceCurve row : rows)
+        {
+            if (!SRC_SHANXI.equals(row.getSourceCode()) || row.getTradeDate() == null
+                || row.getHourSlot() == null || row.getPriceCny() == null)
+            {
+                throw new IllegalStateException("historical price source does not match SIM model data");
+            }
+            LocalDate d = new Date(row.getTradeDate().getTime()).toInstant().atZone(SH).toLocalDate();
+            double[] values = byDay.get(d);
+            boolean[] seen = seenSlots.get(d);
+            if (values == null || row.getHourSlot() < 0 || row.getHourSlot() >= SLOTS
+                || seen[row.getHourSlot()])
+            {
+                throw new IllegalStateException("historical price curve contains invalid or duplicate slots");
+            }
+            values[row.getHourSlot()] = row.getPriceCny().doubleValue();
+            seen[row.getHourSlot()] = true;
+        }
+        for (boolean[] seen : seenSlots.values())
+        {
+            boolean hasRows = false;
+            boolean full = true;
+            for (boolean slotSeen : seen)
+            {
+                hasRows |= slotSeen;
+                full &= slotSeen;
+            }
+            if (hasRows && !full) throw new IllegalStateException("historical day is incomplete");
+        }
+        double[][] history = new double[7][SLOTS];
+        for (int day = 0; day < 7; day++) history[day] = byDay.get(tradeDate.minusDays(7 - day)).clone();
+        return history;
+    }
+
+    private static double mean(double[] values)
+    {
+        double sum = 0.0;
+        for (double value : values) sum += value;
+        return sum / values.length;
+    }
+
+    private static double meanSlot(double[][] values, int slot)
+    {
+        double sum = 0.0;
+        for (double[] row : values) sum += row[slot];
+        return sum / values.length;
+    }
+
+    private static double estimatedLoad(double temperature, double hour, boolean weekend)
+    {
+        double morning = Math.exp(-0.5 * Math.pow((hour - 9.0) / 2.0, 2));
+        double evening = Math.exp(-0.5 * Math.pow((hour - 19.0) / 2.5, 2));
+        double load = 7.2 + 1.3 * morning + 2.0 * evening + 0.12 * Math.max(temperature - 26.0, 0.0);
+        return load * (weekend ? 0.84 : 1.0);
     }
 
     /**
      * Load 24h weather price-index for city; on Open-Meteo timeout/failure fall back to neutral 100
      * so refresh/compare never hangs on external weather.
      */
-    private double[] loadWeatherHourIndex(LocalDate tradeDate, String city)
+    private WeatherFeatures loadWeatherFeatures(LocalDate tradeDate, String city)
     {
-        double[] hourIndex = new double[24];
-        Arrays.fill(hourIndex, 100.0);
+        WeatherFeatures out = neutralWeatherFeatures();
         try
         {
             double[] latlon = cityLatLon(city);
@@ -241,6 +384,7 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
                 if (qwHourly != null && !qwHourly.isEmpty())
                 {
                     double base = basePrice();
+                    int availableHours = 0;
                     for (int i = 0; i < qwHourly.size(); i++)
                     {
                         JSONObject h = qwHourly.getJSONObject(i);
@@ -262,18 +406,27 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
                         double cloud = h.containsKey("cloud") ? h.getDoubleValue("cloud") : 50;
                         // 和风免费版无辐射字段，用云量+时刻估算（W/m²）
                         double rad = VppQWeatherClient.estimateHourlyRadiation(cloud, hour);
-                        Map<String, Double> impact = hourlyImpact(
-                            h.getDoubleValue("temp"), rad, h.getDoubleValue("windSpeed"),
-                            h.getDoubleValue("precip"), base);
-                        hourIndex[hour] = impact.get("priceIndex");
+                        double temp = h.getDoubleValue("temp");
+                        double wind = h.getDoubleValue("windSpeed");
+                        out.temperature[hour] = temp;
+                        out.radiation[hour] = rad;
+                        out.wind[hour] = wind;
+                        out.priceIndex[hour] = hourlyImpact(temp, rad, wind,
+                            h.getDoubleValue("precip"), base).get("priceIndex");
+                        availableHours++;
                     }
-                    return hourIndex;
+                    if (availableHours >= 24) {
+                        out.available = true;
+                        return out;
+                    }
+                    out = neutralWeatherFeatures();
                 }
                 log.warn("qweather hourly24 empty city={}, fall back Open-Meteo", city);
             }
             String url = "https://api.open-meteo.com/v1/forecast?latitude=" + latlon[0]
                 + "&longitude=" + latlon[1]
                 + "&hourly=temperature_2m,shortwave_radiation,wind_speed_10m,precipitation"
+                + "&wind_speed_unit=ms"
                 + "&start_date=" + tradeDate.format(DAY)
                 + "&end_date=" + tradeDate.format(DAY)
                 + "&timezone=Asia%2FShanghai";
@@ -282,7 +435,7 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
             if (hourly == null)
             {
                 log.warn("Open-Meteo hourly empty city={}, use neutral index", city);
-                return hourIndex;
+                return out;
             }
             JSONArray times = hourly.getJSONArray("time");
             JSONArray temp = hourly.getJSONArray("temperature_2m");
@@ -292,22 +445,45 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
             if (times == null || times.isEmpty())
             {
                 log.warn("Open-Meteo no times, use neutral index");
-                return hourIndex;
+                return out;
             }
             double base = basePrice();
             for (int i = 0; i < 24; i++)
             {
                 int idx = Math.min(i, times.size() - 1);
-                Map<String, Double> impact = hourlyImpact(
-                    num(temp, idx), num(rad, idx), num(wind, idx), num(precip, idx), base);
-                hourIndex[i] = impact.get("priceIndex");
+                out.temperature[i] = num(temp, idx);
+                out.radiation[i] = num(rad, idx);
+                out.wind[i] = num(wind, idx);
+                out.priceIndex[i] = hourlyImpact(out.temperature[i], out.radiation[i],
+                    out.wind[i], num(precip, idx), base).get("priceIndex");
             }
+            out.available = times.size() >= 24 && temp != null && temp.size() >= 24
+                && rad != null && rad.size() >= 24 && wind != null && wind.size() >= 24;
         }
         catch (Exception e)
         {
             log.warn("Open-Meteo unavailable, use neutral weather index: {}", e.getMessage());
         }
-        return hourIndex;
+        return out;
+    }
+
+    private WeatherFeatures neutralWeatherFeatures()
+    {
+        WeatherFeatures out = new WeatherFeatures();
+        Arrays.fill(out.priceIndex, 100.0);
+        Arrays.fill(out.temperature, 22.0);
+        Arrays.fill(out.radiation, 0.0);
+        Arrays.fill(out.wind, 4.5);
+        return out;
+    }
+
+    private static final class WeatherFeatures
+    {
+        private final double[] priceIndex = new double[24];
+        private final double[] temperature = new double[24];
+        private final double[] radiation = new double[24];
+        private final double[] wind = new double[24];
+        private boolean available;
     }
 
     @Override
@@ -643,6 +819,7 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
         List<VppPriceCurve> all = priceMapper.selectCurve(day, c);
         List<Map<String, Object>> forecast = new ArrayList<>();
         List<Map<String, Object>> actual = new ArrayList<>();
+        String forecastSource = SRC_WEATHER_FALLBACK;
         for (VppPriceCurve r : all)
         {
             Map<String, Object> m = new LinkedHashMap<>();
@@ -657,6 +834,7 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
             if (ROLE_FORECAST.equals(r.getRoleType()))
             {
                 forecast.add(m);
+                if (StringUtils.isNotEmpty(r.getSourceCode())) forecastSource = r.getSourceCode();
             }
             else if (ROLE_ACTUAL.equals(r.getRoleType()) && !forecastOnly)
             {
@@ -672,6 +850,12 @@ public class VppPriceCompareServiceImpl implements IVppPriceCompareService
         out.put("forecastOnly", forecastOnly);
         out.put("forecast", forecast);
         out.put("actual", actual);
+        out.put("forecastSource", forecastSource);
+        out.put("modelType", forecastSource.startsWith("TCN") ? "TCN residual + weather features" : "weather rule fallback");
+        out.put("dataLabel", forecastSource.startsWith("TCN") ? tcnPredictor.getDataLabel() : "SIM");
+        out.put("predictionNote", forecastSource.startsWith("TCN")
+            ? "TCN 残差模型；训练数据和本页历史/现货曲线均为 SIM；负荷与新能源特征采用估算值。"
+            : "气象规则回退；TCN 权重、天气或历史输入条件不足。当前现货曲线为 SIM。");
         out.put("compare", cmp);
         out.put("dayStat", dayStatMap(stat));
         out.put("zone", "SX-SPOT");

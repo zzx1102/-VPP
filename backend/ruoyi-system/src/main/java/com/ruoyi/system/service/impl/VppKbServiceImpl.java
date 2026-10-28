@@ -515,15 +515,15 @@ public class VppKbServiceImpl implements IVppKbService
             只输出 JSON（不要 Markdown 代码块），字段：
             {
               "schemeName": "方案名称，简洁中文",
-              "allocMode": "BALANCED|INDUSTRY_FIRST|STORAGE_FIRST|CHARGE_FIRST|PRICE_WEIGHT|CONSUME_FIRST 之一",
+              "allocMode": "BALANCED|INDUSTRY_FIRST|STORAGE_FIRST|CHARGE_FIRST|PRICE_WEIGHT|CONSUME_FIRST|AI_PPO 之一",
               "description": "方案说明，含适用场景、优先资源、风险注意，200字内",
               "summary": "给调度员浏览的要点列表，用换行分隔",
               "startPoint": 72,
               "endPoint": 83,
               "targetMw": 1.25
             }
-            allocMode 含义：BALANCED=均衡分摊；INDUSTRY_FIRST=工业/大负荷优先；STORAGE_FIRST=储能优先；CHARGE_FIRST=充电设施优先；PRICE_WEIGHT=按预测电价加权，高价时段多削、低价时段少削，总削减电量不变；CONSUME_FIRST=优先负荷与充电、储能次之、光伏限发垫后。
-            若用户提到商场空调/暖通为主，倾向 BALANCED 或 INDUSTRY_FIRST；储能可放电支撑选 STORAGE_FIRST；充电有序限功率选 CHARGE_FIRST；强调按电价时段省钱选 PRICE_WEIGHT；强调绿电消纳、不愿弃光选 CONSUME_FIRST。
+            allocMode 含义：BALANCED=均衡分摊；INDUSTRY_FIRST=工业/大负荷优先；STORAGE_FIRST=储能优先；CHARGE_FIRST=充电设施优先；PRICE_WEIGHT=按预测电价加权，高价时段多削、低价时段少削，总削减电量不变；CONSUME_FIRST=优先负荷与充电、储能次之、光伏限发垫后；AI_PPO=调用安全约束 PPO 模型按资源组协同分摊，服务不可用时回退均衡分摊。
+            若用户提到商场空调/暖通为主，倾向 BALANCED 或 INDUSTRY_FIRST；储能可放电支撑选 STORAGE_FIRST；充电有序限功率选 CHARGE_FIRST；强调按电价时段省钱选 PRICE_WEIGHT；强调绿电消纳、不愿弃光选 CONSUME_FIRST；需要体现强化学习算法先进性或多资源协同优化时选 AI_PPO。
             startPoint / endPoint 是 96 点日内索引（15 分钟一点），取值 0~95：0=00:00、72=18:00、83=20:45、95=23:45，必须 startPoint <= endPoint。
             targetMw 是削峰目标，单位 MW，正数，典型量级 0.5~5 MW。
             若用户描述里能明确判断出调控时段（如"晚高峰 18 点到 21 点"）就填 startPoint / endPoint，能判断出削峰目标（如"下调 1.25 MW"）就填 targetMw；
@@ -655,7 +655,7 @@ public class VppKbServiceImpl implements IVppKbService
         }
         if (!deepSeekClient.allowedAllocModes().contains(alloc))
         {
-            throw new ServiceException("分摊模式无效，可选 BALANCED / INDUSTRY_FIRST / STORAGE_FIRST / CHARGE_FIRST / PRICE_WEIGHT / CONSUME_FIRST");
+            throw new ServiceException("分摊模式无效，可选 BALANCED / INDUSTRY_FIRST / STORAGE_FIRST / CHARGE_FIRST / PRICE_WEIGHT / CONSUME_FIRST / AI_PPO");
         }
         if (desc.length() > 255)
         {

@@ -5,7 +5,7 @@ CREATE TABLE IF NOT EXISTS vpp_control_scheme (
   scheme_id     bigint(20)    NOT NULL AUTO_INCREMENT,
   scheme_code   varchar(32)   NOT NULL,
   scheme_name   varchar(64)   NOT NULL,
-  alloc_mode    varchar(32)   NOT NULL DEFAULT 'BALANCED' COMMENT 'BALANCED/INDUSTRY_FIRST/STORAGE_FIRST/CHARGE_FIRST',
+  alloc_mode    varchar(32)   NOT NULL DEFAULT 'BALANCED' COMMENT 'BALANCED/INDUSTRY_FIRST/STORAGE_FIRST/CHARGE_FIRST/PRICE_WEIGHT/CONSUME_FIRST/AI_PPO',
   description   varchar(255)  DEFAULT '',
   status        char(1)       DEFAULT '0',
   create_by     varchar(64)   DEFAULT '',
@@ -60,6 +60,10 @@ FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM vpp_control_scheme WHERE scheme_code='
 INSERT INTO vpp_control_scheme(scheme_code, scheme_name, alloc_mode, description, status, create_by, create_time)
 SELECT 'SCH-CHARGE', '有序充电调节方案', 'CHARGE_FIRST', '优先调节充电设施有序用电，保护工业连续生产', '0', 'admin', sysdate()
 FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM vpp_control_scheme WHERE scheme_code='SCH-CHARGE');
+
+INSERT INTO vpp_control_scheme(scheme_code, scheme_name, alloc_mode, description, status, create_by, create_time)
+SELECT 'SCH-AI-PPO', 'AI强化学习分摊方案', 'AI_PPO', '安全约束 PPO 按负荷、储能、充电、光伏资源组协同分配；推理服务不可用时自动回退均衡分摊', '0', 'admin', sysdate()
+FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM vpp_control_scheme WHERE scheme_code='SCH-AI-PPO');
 
 -- rename legacy "政府" labels if already seeded
 UPDATE vpp_control_scheme

@@ -106,7 +106,10 @@ const modeOptions = [
   { v: 'BALANCED', l: '均衡分摊' },
   { v: 'INDUSTRY_FIRST', l: '工业优先' },
   { v: 'STORAGE_FIRST', l: '储能优先' },
-  { v: 'CHARGE_FIRST', l: '充电优先' }
+  { v: 'CHARGE_FIRST', l: '充电优先' },
+  { v: 'PRICE_WEIGHT', l: '按电价加权' },
+  { v: 'CONSUME_FIRST', l: '消纳优先' },
+  { v: 'AI_PPO', l: 'AI强化学习分摊' }
 ]
 const rules = {
   schemeName: [{ required: true, message: '必填', trigger: 'blur' }],

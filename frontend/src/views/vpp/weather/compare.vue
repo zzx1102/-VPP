@@ -4,7 +4,7 @@
     <div class="page-hero">
       <div>
         <h3>预测对比</h3>
-        <p>气象规则模型 96 点估测电价 vs 山西公开日统计模拟现货（实际最多到今天的 D-1；今天及以后只展示预测）</p>
+        <p>TCN 残差模型优先，异常时回退气象规则；对比山西公开日统计模拟现货（实际最多到今天的 D-1）</p>
       </div>
     </div>
 
@@ -83,7 +83,7 @@
     </el-card>
 
     <div class="kpi-row evidence-row" v-loading="loading">
-      <div class="kpi"><div class="k">状态</div><div class="v src">{{ statusText }}</div></div>
+      <div class="kpi"><div class="k">预测模型</div><div class="v src" :title="predictionNote">{{ modelSourceText }}</div></div>
       <div class="kpi"><div class="k">MAE</div><div class="v">{{ fmt(compare.mae, 2) }} <small>元</small></div></div>
       <div class="kpi"><div class="k">MAPE</div><div class="v">{{ fmt(compare.mape, 2) }} <small>%</small></div></div>
       <div class="kpi"><div class="k">RMSE</div><div class="v">{{ fmt(compare.rmse, 2) }}</div></div>
@@ -234,6 +234,9 @@ const dayStat = ref({})
 const zone = ref('SX-SPOT')
 const marketLabel = ref('山西现货 96 点')
 const disclaimer = ref('')
+const forecastSource = ref('WEATHER_RULE_FALLBACK')
+const dataLabel = ref('SIM')
+const predictionNote = ref('')
 const aiReview = ref('')
 const chatMessages = ref([])
 const chatInput = ref('')
@@ -248,13 +251,9 @@ function chatSessionKey() {
   return `${tradeDate.value}|${city.value}`
 }
 
-const statusText = computed(() => {
-  if (forecastOnly.value) return '仅预测'
-  const s = compare.value?.statusCode || compare.value?.status
-  if (s === 'OK') return '完整'
-  if (s === 'PARTIAL') return '部分'
-  if (s === 'MISSING') return '缺失'
-  return s || '-'
+const modelSourceText = computed(() => {
+  if (String(forecastSource.value || '').startsWith('TCN')) return `TCN 残差模型（${dataLabel.value || 'SIM'}）`
+  return '气象规则回退'
 })
 
 const renewText = computed(() => {
@@ -511,6 +510,9 @@ function applyPayload(d) {
   zone.value = d.zone || 'SX-SPOT'
   marketLabel.value = d.marketLabel || (only ? '仅预测' : '山西现货 96 点')
   disclaimer.value = d.disclaimer || ''
+  forecastSource.value = d.forecastSource || d.compare?.forecastSource || forecastSource.value
+  dataLabel.value = d.dataLabel || 'SIM'
+  predictionNote.value = d.predictionNote || ''
   aiReview.value = stripMd(d.aiReview || c.aiReview || '')
   if (d.city) city.value = d.city
   const key = chatSessionKey()

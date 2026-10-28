@@ -20,6 +20,9 @@ public interface VppPriceCompareMapper
     List<VppPriceCurve> selectCurveByRole(@Param("tradeDate") Date tradeDate, @Param("roleType") String roleType,
         @Param("city") String city);
 
+    List<VppPriceCurve> selectPriceHistory(@Param("fromDate") Date fromDate, @Param("toDate") Date toDate,
+        @Param("roleType") String roleType, @Param("city") String city);
+
     int upsertCompare(VppPriceCompareDay row);
 
     VppPriceCompareDay selectCompare(@Param("tradeDate") Date tradeDate, @Param("city") String city);

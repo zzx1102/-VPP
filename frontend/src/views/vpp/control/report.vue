@@ -319,7 +319,8 @@ const ALLOC_MODES = {
   STORAGE_FIRST: '储能优先',
   CHARGE_FIRST: '充电优先',
   PRICE_WEIGHT: '按电价加权',
-  CONSUME_FIRST: '消纳优先'
+  CONSUME_FIRST: '消纳优先',
+  AI_PPO: 'AI强化学习分摊'
 }
 
 const planId = ref(

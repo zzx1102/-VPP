@@ -195,6 +195,7 @@ public class VppDeepSeekClient
         // 方案库新增的两种模式：不进候选清单模型就不知道，SCH-PRICE / SCH-CONSUME 等于白加
         list.add("PRICE_WEIGHT");
         list.add("CONSUME_FIRST");
+        list.add("AI_PPO");
         return list;
     }
 }

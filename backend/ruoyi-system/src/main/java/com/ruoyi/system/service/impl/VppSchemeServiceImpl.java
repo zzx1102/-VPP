@@ -32,6 +32,7 @@ import com.ruoyi.system.service.IVppControlService;
 import com.ruoyi.system.service.IVppFlexService;
 import com.ruoyi.system.service.IVppSchemeService;
 import com.ruoyi.system.service.support.VppCarbonFactor;
+import com.ruoyi.system.service.support.VppPpoAllocationClient;
 
 /**
  * VPP-电网调控/方案业务。
@@ -68,6 +69,10 @@ public class VppSchemeServiceImpl implements IVppSchemeService
 
     @Autowired
     private IVppFlexService flexService;
+
+    /** 本地 PPO 分摊推理适配器；AI_PPO 模式不可用时由下方规则分摊兜底。 */
+    @Autowired
+    private VppPpoAllocationClient ppoAllocationClient;
 
     /**
      * 电网排放因子唯一入口：与碳排页、成绩单共用同一个 Bean，
@@ -245,6 +250,10 @@ public class VppSchemeServiceImpl implements IVppSchemeService
                 + "；需求：" + demand.getTitle()
                 + "（" + demand.getDemandNo() + "）"
                 + "；分摊依据：" + (fromFlex ? "已提交可调能力申报" : "户号最大可下调");
+            if (allocation.aiPpoUsed)
+            {
+                remark += "；算法：安全约束 PPO 推理";
+            }
             if (remark.length() > 200) remark = remark.substring(0, 200);
             plan.setRemark(remark);
             plan.setCreateBy(username);
@@ -496,7 +505,14 @@ public class VppSchemeServiceImpl implements IVppSchemeService
         out.put("tradeDate", formatDay(demand.getTradeDate()));
         out.put("schemeId", scheme.getSchemeId());
         out.put("schemeName", scheme.getSchemeName());
-        out.put("mode", StringUtils.isEmpty(scheme.getAllocMode()) ? "BALANCED" : scheme.getAllocMode());
+        out.put("mode", allocation.mode);
+        out.put("allocationEngine", allocation.aiPpoUsed ? "PPO" : ("AI_PPO".equals(allocation.mode) ? "RULE_FALLBACK" : "RULE"));
+        out.put("aiPpoUsed", Boolean.valueOf(allocation.aiPpoUsed));
+        out.put("allocationNote", allocation.aiPpoUsed
+            ? "安全约束 PPO 已根据负荷、储能、充电、光伏资源组协同分配"
+            : ("AI_PPO".equals(allocation.mode)
+                ? "PPO 服务不可用或结果不可行，已回退均衡分摊"
+                : "按方案规则分摊"));
         out.put("startPoint", startPoint);
         out.put("endPoint", endPoint);
         out.put("startTime", pointLabel(startPoint));
@@ -541,7 +557,24 @@ public class VppSchemeServiceImpl implements IVppSchemeService
             throw new ServiceException("无可分摊容量：请先在「可调能力申报」提交当日申报，或检查户号最大可下调");
         }
 
-        Map<Long, BigDecimal> alloc = allocate(meters, capacityByMeter, demand.getTargetDownMw(), scheme.getAllocMode());
+        String mode = StringUtils.isEmpty(scheme.getAllocMode()) ? "BALANCED" : scheme.getAllocMode().trim().toUpperCase();
+        boolean aiPpoUsed = false;
+        Map<Long, BigDecimal> alloc;
+        if ("AI_PPO".equals(mode))
+        {
+            // PPO 负责资源类型级决策，再按各户号可调能力拆分；推理服务异常时回退均衡规则。
+            alloc = ppoAllocationClient.allocate(meters, capacityByMeter,
+                demand.getTargetDownMw(), start);
+            aiPpoUsed = alloc != null && !alloc.isEmpty();
+            if (!aiPpoUsed)
+            {
+                alloc = allocate(meters, capacityByMeter, demand.getTargetDownMw(), "BALANCED");
+            }
+        }
+        else
+        {
+            alloc = allocate(meters, capacityByMeter, demand.getTargetDownMw(), mode);
+        }
         if (alloc.isEmpty())
         {
             throw new ServiceException("无可分摊容量：请先提交可调能力申报，或检查户号最大可下调能力");
@@ -554,6 +587,8 @@ public class VppSchemeServiceImpl implements IVppSchemeService
         result.meters = meters;
         result.startPoint = start;
         result.endPoint = end;
+        result.mode = mode;
+        result.aiPpoUsed = aiPpoUsed;
         return result;
     }
 
@@ -631,6 +666,8 @@ public class VppSchemeServiceImpl implements IVppSchemeService
         List<VppMeter> meters;
         int startPoint;
         int endPoint;
+        String mode;
+        boolean aiPpoUsed;
     }
 
     /**

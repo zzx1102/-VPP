@@ -180,6 +180,16 @@ vpp:
       key: ${VPP_QWEATHER_KEY:}
       # 免费版 devapi.qweather.com；付费版 api.qweather.com
       host: ${VPP_QWEATHER_HOST:devapi.qweather.com}
+  price-forecast:
+    enabled: ${VPP_PRICE_FORECAST_ENABLED:true}
+    model-path: ${VPP_PRICE_FORECAST_MODEL_PATH:classpath:price_forecast_model.json}
+  allocation:
+    ppo:
+      # AI_PPO 方案调用本机安全约束 PPO 推理服务；服务异常时后端自动回退均衡分摊。
+      enabled: ${VPP_ALLOCATION_PPO_ENABLED:true}
+      url: ${VPP_ALLOCATION_PPO_URL:http://127.0.0.1:8091/predict}
+      timeout-ms: ${VPP_ALLOCATION_PPO_TIMEOUT_MS:1500}
+      default-price: ${VPP_ALLOCATION_PPO_DEFAULT_PRICE:120}
   deepseek:
     enabled: ${VPP_DEEPSEEK_ENABLED:false}
     api-key: ${VPP_DEEPSEEK_API_KEY:}

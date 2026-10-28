@@ -398,6 +398,8 @@
             <span class="panel-sub">
               分摊模式 {{ modeLabel(alloc.mode) }} · 调控窗口 {{ pointToLabel(alloc.startPoint) }} ~ {{ pointToLabel(alloc.endPoint) }}
               （{{ alloc.startPoint }}~{{ alloc.endPoint }} 点）
+              · <el-tag v-if="alloc.aiPpoUsed" type="success" size="small">PPO 已推理</el-tag>
+              <el-tag v-else-if="alloc.mode === 'AI_PPO'" type="warning" size="small">规则兜底</el-tag>
             </span>
           </div>
           <div class="vpp-alloc-bars">
@@ -461,6 +463,7 @@
         </el-table>
         <div class="table-note">
           能力来源为「已提交申报」时按当日可调申报带宽计能力，否则按户号最大可下调能力兜底；权重由方案规则计算，分得 MW 超过可调能力时标记「触顶」。
+          <span v-if="alloc.allocationNote">{{ alloc.allocationNote }}。</span>
         </div>
       </template>
 
@@ -543,7 +546,11 @@ const adviceSource = computed(() => {
 })
 const adviceSourceText = computed(() => adviceSource.value === 'kb'
   ? '大模型建议 · 人工确认后才入库执行'
-  : '按调度方案生成 · 人工确认后执行')
+  : advice.value && advice.value.aiPpoUsed
+    ? '安全约束 PPO 推理 · 人工确认后执行'
+    : advice.value && advice.value.mode === 'AI_PPO'
+      ? 'PPO 服务不可用，已规则兜底 · 人工确认后执行'
+      : '按调度方案生成 · 人工确认后执行')
 
 const chainSteps = computed(() => {
   const d = currentRow.value
@@ -708,6 +715,7 @@ function modeLabel(mode) {
     CHARGE_FIRST: '充电优先',
     PRICE_WEIGHT: '按电价加权',
     CONSUME_FIRST: '消纳优先',
+    AI_PPO: 'AI强化学习分摊',
     PRIORITY: '优先级分摊',
     EQUAL: '等比例分摊',
     CAPACITY: '按能力分摊'

@@ -95,6 +95,15 @@
         order by hour_slot
     </select>
 
+    <select id="selectPriceHistory" resultMap="CurveResult">
+        select id, trade_date, hour_slot, role_type, city, price_cny, price_src, currency_src,
+               source_code, price_index, remark, create_time, update_time
+        from vpp_price_curve
+        where trade_date &gt;= #{fromDate} and trade_date &lt;= #{toDate}
+          and role_type = #{roleType} and city = #{city}
+        order by trade_date, hour_slot
+    </select>
+
     <insert id="upsertCompare" parameterType="VppPriceCompareDay">
         insert into vpp_price_compare_day(
             trade_date, city, mae, mape, rmse, peak_hour_err, sample_hours, status_code,

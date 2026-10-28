@@ -42,7 +42,7 @@ public class VppControlPlan extends BaseEntity
     private String schemeName;
 
     /**
-     * 分摊模式：BALANCED / INDUSTRY_FIRST / STORAGE_FIRST / CHARGE_FIRST / PRICE_WEIGHT / CONSUME_FIRST。
+     * 分摊模式：BALANCED / INDUSTRY_FIRST / STORAGE_FIRST / CHARGE_FIRST / PRICE_WEIGHT / CONSUME_FIRST / AI_PPO。
      * 仅内存传递（方案编制时由 VppSchemeServiceImpl 写入，VppControlServiceImpl 生成逐点目标时读取），
      * 不落库：vpp_control_plan 表没有该列，insert 语句也是显式列，不会被带上。
      */
